@@ -12,8 +12,10 @@ import { store, useStore } from "@/lib/floodsight/store";
 
 export type DbStatus = "connecting" | "connected" | "error";
 
-type FeedListing = {
+export type FeedListing = {
   id: string;
+  camera_id?: string;
+  source_kind?: "file" | "dahua";
   location: string;
   state: FeedServiceState;
   message: string | null;
@@ -47,7 +49,7 @@ type FeedListing = {
   } | null;
 };
 
-function mapFeedListing(feed: FeedListing): Camera {
+export function mapFeedListing(feed: FeedListing): Camera {
   const waterLevel = feed.reading?.water_level_m ?? 0;
   const status = feed.reading?.status?.toUpperCase();
   const floodStatus: FloodStatus =
@@ -66,6 +68,7 @@ function mapFeedListing(feed: FeedListing): Camera {
 
   const feedInfo: FeedInfo = {
     feedId: feed.id,
+    sourceKind: feed.source_kind ?? "file",
     streamPath: `/api/feeds/${encodeURIComponent(feed.id)}/stream`,
     frameSize: feed.setup?.frame_size ?? null,
     calibrated: Boolean(feed.setup?.calibrated),
@@ -90,7 +93,7 @@ function mapFeedListing(feed: FeedListing): Camera {
   };
 
   return {
-    id: `feed-${feed.id}`,
+    id: feed.camera_id ?? `feed-${feed.id}`,
     location: feed.location,
     coordinates: {
       lat: feed.coordinates?.lat ?? 8.4822,
@@ -112,9 +115,14 @@ function mapFeedListing(feed: FeedListing): Camera {
   };
 }
 
-function mergeCameras(cameras: Camera[], liveFeeds: Camera[]): Camera[] {
-  const cameraIds = new Set(cameras.map((camera) => camera.id));
-  return [...cameras, ...liveFeeds.filter((camera) => !cameraIds.has(camera.id))];
+export function mergeCameras(cameras: Camera[], liveFeeds: Camera[]): Camera[] {
+  const liveFeedsByCameraId = new Map(liveFeeds.map((camera) => [camera.id, camera]));
+  const mergedCameras = cameras.map((camera) => {
+    const liveFeed = liveFeedsByCameraId.get(camera.id);
+    return liveFeed?.feed ? { ...camera, feed: liveFeed.feed } : camera;
+  });
+  const cameraIds = new Set(mergedCameras.map((camera) => camera.id));
+  return [...mergedCameras, ...liveFeeds.filter((camera) => !cameraIds.has(camera.id))];
 }
 
 export function useLiveCameras() {

@@ -40,7 +40,13 @@ export function FeedMetrics({ data, error }: FeedMetricsProps) {
     { label: "OpenCV status", value: statusLabel(reading?.status) },
     { label: "Road condition", value: reading?.road_condition ?? "–" },
     { label: "Marker band reached", value: reading?.marker_color ?? "–" },
-    { label: "Road flood coverage", value: fmt(reading?.flood_coverage_pct, 0, " %") },
+    {
+      label: "Flood ROI coverage",
+      value: fmt(reading?.flood_water_pct ?? reading?.flood_coverage_pct, 0, " %"),
+    },
+    ...(reading?.blanket_calibrated
+      ? [{ label: "Blanket depth", value: "Calibrated to marker" }]
+      : []),
     {
       label: "Confidence",
       value: fmt(reading?.confidence != null ? reading.confidence * 100 : null, 0, " %"),

@@ -1,8 +1,5 @@
 import "./lib/error-capture";
 
-import { spawn } from "node:child_process";
-import path from "node:path";
-
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import {
@@ -193,69 +190,6 @@ export default {
               status,
               headers: { "content-type": "application/json; charset=utf-8" },
             });
-          }
-        }
-
-        if (subPath === "evaluate" && request.method === "POST") {
-          try {
-            const scriptPath = path.resolve(process.cwd(), "cameraTest.py");
-            const pythonExecutable =
-              process.env.PYTHON_BIN ??
-              path.resolve(
-                process.cwd(),
-                ".venv",
-                process.platform === "win32" ? "Scripts" : "bin",
-                process.platform === "win32" ? "python.exe" : "python",
-              );
-            const pythonArgs = [scriptPath, "--camera-id", cameraId];
-
-            const child = spawn(pythonExecutable, pythonArgs, {
-              cwd: process.cwd(),
-              env: process.env,
-            });
-
-            let stdout = "";
-            let stderr = "";
-
-            child.stdout.on("data", (chunk) => {
-              stdout += chunk.toString();
-            });
-
-            child.stderr.on("data", (chunk) => {
-              stderr += chunk.toString();
-            });
-
-            const exitCode = await new Promise<number>((resolve, reject) => {
-              child.on("error", reject);
-              child.on("close", (code) => resolve(code ?? 1));
-            });
-
-            const trimmed = stdout.trim();
-            if (!trimmed) {
-              throw new Error(stderr.trim() || "Evaluation script produced no output.");
-            }
-
-            const payload = JSON.parse(trimmed);
-            if (exitCode !== 0 || payload.ok === false) {
-              throw new Error(payload.error || stderr.trim() || "Evaluation failed.");
-            }
-
-            return new Response(JSON.stringify(payload), {
-              headers: {
-                "content-type": "application/json; charset=utf-8",
-                "cache-control": "no-store",
-              },
-            });
-          } catch (error) {
-            return new Response(
-              JSON.stringify({
-                error: error instanceof Error ? error.message : "Evaluation failed",
-              }),
-              {
-                status: 500,
-                headers: { "content-type": "application/json; charset=utf-8" },
-              },
-            );
           }
         }
 

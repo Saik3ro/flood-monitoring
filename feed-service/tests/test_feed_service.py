@@ -17,18 +17,28 @@ import threading
 import time
 import unittest
 import urllib.request
+import cv2
+import numpy as np
 from types import SimpleNamespace
+from unittest.mock import patch
 
 SERVICE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(SERVICE_DIR), "OpenCV-FloodMonitoring-main"))
 sys.path.insert(0, SERVICE_DIR)
 
+from floodmon.config import parse_args  # noqa: E402
+from floodmon.detector import FloodDetector  # noqa: E402
+from floodmon.geometry import RECT_PPM  # noqa: E402
+from floodmon.kalman import FloodKalman  # noqa: E402
 from floodmon.synthetic import preset, write_scene  # noqa: E402
+from blanket_calibration import BlanketCalibration  # noqa: E402
 from metrics_capture import (SUMMARY_HEADER, CaptureJob, CaptureScheduler,  # noqa: E402
                              MetricsRecorder, accuracy_metrics, compute_accuracy)
-from mongo_sink import (EventTracker, build_camera_update, build_reading_doc,  # noqa: E402
+from mongo_sink import (EventTracker, MongoSink, build_camera_update, build_reading_doc,  # noqa: E402
                         camera_doc_id, map_status)
-from worker import FeedConfig, FeedWorker, SetupValidationError, validate_setup_patch  # noqa: E402
+from server import CameraFeedDiscovery  # noqa: E402
+from virtual_flood_marker import VirtualFloodMarker  # noqa: E402
+from worker import FeedConfig, FeedWorker, LiveCameraClip, SetupValidationError, validate_setup_patch  # noqa: E402
 
 _SCENE = {}
 
@@ -109,8 +119,506 @@ class TestSetupValidation(unittest.TestCase):
         validate_setup_patch({"flood_roi": [[10, 10], [100, 10], [100, 90]]}, [640, 360], True)
 
 
+class TestLiveVirtualFlood(unittest.TestCase):
+    @staticmethod
+    def _vfm(current, prob, live_source=True, marker_mode="virtual"):
+        height, width = current.shape[:2]
+        det = SimpleNamespace(
+            avg=current.astype(np.float32),
+            prob=prob.astype(np.float32),
+            uses_reference=True,
+            capture=None,
+            is_night=False,
+            geom={"flood_mask": np.full((height, width), 255, np.uint8)},
+            flood_min_cov=0.10,
+            mg=SimpleNamespace(cm_per_px_at=lambda level: 1.0),
+            HARD_FAILURES=(),
+            _objects=lambda crop: (None, None, []),
+            process=lambda frame, t: (frame, None, None),
+            note_result=lambda t, meas, level, anomaly: None,
+        )
+        mon = SimpleNamespace(det=det, args=SimpleNamespace(wet_coverage=0.05, dry_coverage=0.03),
+                              kalman=SimpleNamespace(reset=lambda: None))
+        cal = SimpleNamespace(marker_mode=marker_mode, camera_id="test", ref_height_m=1.0)
+        return VirtualFloodMarker(mon, cal, live_source=live_source), det
+
+    def test_live_neutral_changed_surface_is_not_water(self):
+        dry = np.full((100, 100, 3), 80, np.uint8)
+        changed = dry.copy()
+        changed[30:70, 30:70] = 120
+        prob = np.zeros((100, 100), np.float32)
+        prob[30:70, 30:70] = 1.0
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+
+        live, live_det = self._vfm(changed, prob, live_source=True)
+        water, coverage, known = live._flood_water(live_det.geom, quality)
+        self.assertEqual(coverage, 0.0)
+        self.assertEqual(known, 1.0)
+        self.assertEqual(cv2.countNonZero(water), 0)
+
+        demo, demo_det = self._vfm(changed, prob, live_source=False)
+        _, demo_coverage, _ = demo._flood_water(demo_det.geom, quality)
+        self.assertEqual(demo_coverage, 0.0)
+
+    def test_blue_blanket_is_water_only_on_live_feed(self):
+        frame = np.full((100, 100, 3), 80, np.uint8)
+        frame[30:70, 30:70] = (219, 183, 142)
+        reference_change = np.zeros((100, 100), np.float32)
+        reference_change[30:70, 30:70] = 1.0
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+
+        live, live_det = self._vfm(frame, reference_change, live_source=True)
+        _, live_coverage, _ = live._flood_water(live_det.geom, quality)
+        self.assertGreater(live_coverage, 0.10)
+        meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8), objects=[],
+                               motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+        live._apply(meas, quality, t=1.0)
+        self.assertEqual(live.condition, "FLOODED")
+        self.assertTrue(meas.flood_detected)
+        self.assertGreater(meas.raw_level_m, 0.0)
+
+        demo, demo_det = self._vfm(frame, reference_change, live_source=False)
+        _, demo_coverage, _ = demo._flood_water(demo_det.geom, quality)
+        self.assertEqual(demo_coverage, 0.0)
+
+    def test_live_blanket_area_moves_level_through_marker_color_range(self):
+        levels = []
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+        for width in (40, 51, 80):
+            frame = np.full((100, 100, 3), 80, np.uint8)
+            frame[10:10 + width, 10:10 + width] = (219, 183, 142)
+            prob = np.zeros((100, 100), np.float32)
+            prob[10:10 + width, 10:10 + width] = 1.0
+            vfm, _ = self._vfm(frame, prob)
+            meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8), objects=[],
+                                   motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+            vfm._apply(meas, quality, t=1.0)
+            levels.append(meas.raw_level_m)
+
+        self.assertLess(levels[0], levels[1])
+        self.assertLess(levels[1], levels[2])
+        self.assertAlmostEqual(levels[1], 0.30, delta=0.025)  # 26% coverage reaches yellow without overshooting
+        self.assertGreater(levels[2], 0.49)
+
+    def test_reset_clears_flood_percentage_and_history(self):
+        frame = np.full((100, 100, 3), 80, np.uint8)
+        vfm, _ = self._vfm(frame, np.zeros((100, 100), np.float32))
+        vfm.condition = "FLOODED"
+        vfm._cand = "WET"
+        vfm._cand_since = 1.0
+        vfm._regime_t = 0.5
+        vfm.flood_pct = 42.0
+        vfm.change_pct = 55.0
+        vfm.active = True
+        vfm._hist.extend(((1.0, 0.42), (2.0, 0.55)))
+
+        vfm.reset()
+
+        self.assertIsNone(vfm.condition)
+        self.assertEqual(vfm.flood_pct, 0.0)
+        self.assertEqual(vfm.change_pct, 0.0)
+        self.assertFalse(vfm.active)
+        self.assertFalse(vfm._hist)
+
+    def test_reference_capture_holds_flood_percentage_at_zero_until_water_returns(self):
+        dry = np.full((100, 100, 3), 80, np.uint8)
+        blanket = dry.copy()
+        blanket[30:70, 30:70] = (219, 183, 142)
+        prob = np.zeros((100, 100), np.float32)
+        prob[30:70, 30:70] = 1.0
+        vfm, det = self._vfm(blanket, prob)
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+
+        def measure(t):
+            meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8), objects=[],
+                                   motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+            vfm._apply(meas, quality, t)
+            return meas
+
+        self.assertGreater(measure(1.0).raw_level_m, 0.0)
+        self.assertGreater(vfm.flood_pct, 0.0)
+
+        vfm.reset()
+        det.capture = {"light": "day"}
+        during_capture = measure(2.0)
+        self.assertEqual(vfm.condition, "DRY")
+        self.assertEqual(vfm.flood_pct, 0.0)
+        self.assertEqual(during_capture.flood_coverage, 0.0)
+
+        det.capture = None
+        det.avg = dry.astype(np.float32)
+        self.assertEqual(measure(3.0).raw_level_m, 0.0)
+        self.assertEqual(vfm.flood_pct, 0.0)
+        det.avg = blanket.astype(np.float32)
+        measure(4.0)
+        self.assertGreater(vfm.flood_pct, 0.0)
+
+    def test_live_dry_reference_uses_roi_level_even_with_physical_marker(self):
+        dry = np.full((100, 100, 3), 80, np.uint8)
+        blanket = dry.copy()
+        blanket[30:70, 30:70] = (219, 183, 142)
+        prob = np.zeros((100, 100), np.float32)
+        prob[30:70, 30:70] = 1.0
+        vfm, det = self._vfm(blanket, prob, marker_mode="physical")
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+        vfm.begin_reference_capture()
+        det.capture = {"light": "day"}
+
+        during_capture = SimpleNamespace(flood_coverage=0.0, raw_level_m=0.4,
+                                         water_mask=np.zeros((100, 100), np.uint8), objects=[],
+                                         motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+        vfm._apply(during_capture, quality, t=1.0)
+        self.assertEqual(during_capture.raw_level_m, 0.0)
+        self.assertEqual(during_capture.method, "flood_roi")
+
+        det.capture = None
+        det.avg = dry.astype(np.float32)
+        dry_meas = SimpleNamespace(flood_coverage=0.0, raw_level_m=0.4,
+                                   water_mask=np.zeros((100, 100), np.uint8), objects=[],
+                                   motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+        vfm._apply(dry_meas, quality, t=2.0)
+        self.assertEqual(dry_meas.raw_level_m, 0.0)
+        self.assertEqual(dry_meas.method, "flood_roi")
+
+        det.avg = blanket.astype(np.float32)
+        flood_meas = SimpleNamespace(flood_coverage=0.0, raw_level_m=0.0,
+                                     water_mask=np.zeros((100, 100), np.uint8), objects=[],
+                                     motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+        vfm._apply(flood_meas, quality, t=3.0)
+        for t in (3.5, 4.0):
+            flood_meas = SimpleNamespace(flood_coverage=0.0, raw_level_m=0.0,
+                                         water_mask=np.zeros((100, 100), np.uint8), objects=[],
+                                         motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+            vfm._apply(flood_meas, quality, t=t)
+        self.assertGreater(flood_meas.raw_level_m, 0.0)
+
+    def test_live_water_share_falls_within_one_second(self):
+        current = np.full((100, 100, 3), 80, np.uint8)
+        current[30:70, 30:70] = (219, 183, 142)
+        prob = np.zeros((100, 100), np.float32)
+        prob[30:70, 30:70] = 1.0
+        vfm, det = self._vfm(current, prob)
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+
+        def measure(t):
+            meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8),
+                                   objects=[], motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+            vfm._apply(meas, quality, t)
+            return meas.raw_level_m
+
+        rising_level = 0.0
+        for i in range(10):
+            rising_level = measure(1.0 + i * 0.1)
+        self.assertGreater(rising_level, 0.0)
+
+        det.prob.fill(0.0)
+        det.avg = np.full((100, 100, 3), 80, np.float32)
+        falling_level = 0.0
+        for i in range(7):
+            falling_level = measure(2.0 + i * 0.1)
+        self.assertLess(falling_level, rising_level * 0.5)
+
+    def test_virtual_marker_preserves_obstruction_for_kalman(self):
+        args = parse_args([])
+        profile = np.zeros(RECT_PPM, np.float32)
+        height = int(np.ceil(args.min_obstruction_height * RECT_PPM)) + 1
+        profile[10:10 + height] = args.obstruction_row_cover + 0.05
+        motion_ratio, obstructed = FloodDetector._obstruction(
+            SimpleNamespace(obstruction_row_cover=args.obstruction_row_cover,
+                            min_obstruction_m=args.min_obstruction_height),
+            {"o_up": profile}, 0.0)
+        self.assertTrue(obstructed)
+        self.assertGreater(motion_ratio, args.motion_thresh)
+
+        current = np.full((100, 100, 3), 80, np.uint8)
+        vfm, _ = self._vfm(current, np.zeros((100, 100), np.float32))
+        meas = SimpleNamespace(
+            flood_coverage=0.0,
+            water_mask=np.zeros((100, 100), np.uint8),
+            objects=[[20, 10, 15, 30]],
+            motion_ratio=motion_ratio,
+            object_mask=np.zeros((100, 100), np.uint8),
+            raw_level_m=0.0,
+            scan_level_m=None,
+            step_level_m=None,
+            method="marker",
+            flood_detected=False,
+            reliable=True,
+            trust=1.0,
+        )
+        quality = SimpleNamespace(score=1.0, reason=None, lighting="day")
+        vfm._apply(meas, quality, t=1.0)
+        self.assertTrue(meas.objects)
+        self.assertEqual(meas.motion_ratio, motion_ratio)
+
+        kalman = FloodKalman(args)
+        kalman.step(0.0, 0.0, 0.0)
+        result = kalman.step(meas.raw_level_m, 1.0, meas.motion_ratio)
+        self.assertTrue(result.anomaly)
+        self.assertIn("moving object at marker", result.reason)
+
+    def test_direct_live_measurement_tracks_falling_level_and_still_flags_obstruction(self):
+        kalman = FloodKalman(parse_args([]))
+        kalman.step(0.12, 0.0, 0.0, direct_measurement=True)
+        falling = kalman.step(0.03, 0.3, 0.0, direct_measurement=True)
+        self.assertAlmostEqual(falling.level_m, 0.03)
+        self.assertFalse(falling.anomaly)
+
+        obstructed = kalman.step(0.02, 0.4, 0.4, direct_measurement=True)
+        self.assertAlmostEqual(obstructed.level_m, 0.02)
+        self.assertTrue(obstructed.anomaly)
+        self.assertEqual(obstructed.reason, "moving object at marker")
+
+
+class TestBlanketCalibration(unittest.TestCase):
+    @staticmethod
+    def _cal():
+        return BlanketCalibration(ref_height_m=1.0, frame_size=[100, 100],
+                                  flood_roi=[[0, 0], [100, 0], [100, 100], [0, 100]])
+
+    def test_curve_is_monotonic_and_clamped_to_the_marker(self):
+        cal = self._cal()
+        for coverage, level in ((0.10, 0.30), (0.26, 0.30), (0.80, 1.00)):
+            cal.add(coverage, level)
+        self.assertTrue(cal.ready)
+        self.assertAlmostEqual(cal.level_for(0.0), 0.0)
+        self.assertAlmostEqual(cal.level_for(0.10), 0.30)
+        self.assertAlmostEqual(cal.level_for(0.26), 0.30)
+        self.assertAlmostEqual(cal.level_for(0.80), 1.00)
+        self.assertAlmostEqual(cal.level_for(1.0), 1.00)     # never above the marker top
+        self.assertLessEqual(cal.level_for(0.20), cal.level_for(0.30))
+
+    def test_noisy_inversion_does_not_make_the_depth_go_backwards(self):
+        cal = self._cal()
+        cal.add(0.10, 0.50)                 # a noisy capture at the yellow band
+        cal.add(0.20, 0.30)                 # the next one must not read lower
+        cal.add(0.60, 1.00)
+        self.assertLessEqual(cal.level_for(0.10), cal.level_for(0.20))
+        self.assertGreater(cal.level_for(0.20), 0.0)
+
+    def test_save_load_and_replacement(self):
+        tmp = tempfile.mkdtemp(prefix="feed-test-calibration-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        cal = self._cal()
+        cal.add(0.20, 0.30)
+        cal.add(0.60, 1.00)
+        cal.save(tmp)
+        loaded = BlanketCalibration.load(tmp)
+        self.assertIsNotNone(loaded)
+        self.assertTrue(loaded.ready)
+        self.assertAlmostEqual(loaded.level_for(0.20), 0.30)
+        self.assertTrue(loaded.matches(SimpleNamespace(ref_height_m=1.0, flood_roi=cal.flood_roi),
+                                       [100, 100]))
+        loaded.add(0.205, 0.50)               # re-record the same height: replaces, not appends
+        self.assertEqual(len(loaded.points), 2)
+        self.assertEqual(loaded.points[0]["level_m"], 0.5)
+        loaded.clear()
+        self.assertFalse(loaded.ready)
+
+    def test_live_level_uses_the_recorded_marker_depth(self):
+        frame = np.full((100, 100, 3), 80, np.uint8)
+        frame[10:50, 10:50] = (219, 183, 142)                  # 16 % blue blanket
+        prob = np.zeros((100, 100), np.float32)
+        prob[10:50, 10:50] = 1.0
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+        vfm, _ = TestLiveVirtualFlood._vfm(frame, prob, marker_mode="physical")
+        self.assertFalse(vfm._uses_flood_roi_level())
+        vfm.set_blanket_mode(True)                             # works with the marker still in view
+        self.assertTrue(vfm._uses_flood_roi_level())
+
+        cal = self._cal()
+        cal.add(0.16, 0.30)
+        cal.add(0.60, 1.00)
+        vfm.set_calibration(cal)
+        meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8), objects=[],
+                               motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+        vfm._apply(meas, quality, t=1.0)
+        self.assertAlmostEqual(meas.raw_level_m, 0.30, delta=0.02)
+        self.assertEqual(meas.method, "flood_roi")
+        self.assertTrue(vfm.payload_fields()["blanket_calibrated"])
+
+        vfm.set_blanket_mode(False)
+        self.assertFalse(vfm._uses_flood_roi_level())
+
+    def test_calibrated_shallow_blanket_is_not_zeroed_by_the_flood_gate(self):
+        frame = np.full((100, 100, 3), 80, np.uint8)
+        frame[10:50, 10:50] = (219, 183, 142)
+        prob = np.zeros((100, 100), np.float32)
+        prob[10:50, 10:50] = 1.0
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+        vfm, _ = TestLiveVirtualFlood._vfm(frame, prob, marker_mode="physical")
+        vfm.set_blanket_mode(True)
+        vfm.flood_on = 0.5                       # a large ROI: 16 % is below the generic flood gate
+        cal = self._cal()
+        cal.add(0.16, 0.30)
+        cal.add(0.60, 1.00)
+        vfm.set_calibration(cal)
+        meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8), objects=[],
+                               motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+        vfm._apply(meas, quality, t=1.0)
+        self.assertGreater(meas.raw_level_m, 0.0)
+        self.assertLess(meas.raw_level_m, 0.30)
+
+
+class TestBlanketMarkerEdge(unittest.TestCase):
+    @staticmethod
+    def _marker_vfm():
+        rows, width = 400, 48
+        frame = np.full((rows, width, 3), 80, np.uint8)
+        frame[320:] = (219, 183, 142)                 # lower 0.20 m of the rectified marker
+        prob = np.zeros((rows, width), np.float32)     # the flood ROI itself sees no change
+        vfm, det = TestLiveVirtualFlood._vfm(frame, prob, live_source=True)
+        det.avg = frame.astype(np.float32)
+        det.mg = SimpleNamespace(rows=rows, w=width, max_m=1.0, cm_per_px_at=lambda level: 0.65)
+        det.geom = {
+            "flood_mask": np.full((rows, width), 255, np.uint8),
+            "M": np.eye(3, dtype=np.float64),
+            "valid": np.ones((rows, width), np.uint8),
+        }
+        return vfm, det
+
+    @staticmethod
+    def _measurement():
+        return SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((400, 48), np.uint8), objects=[],
+                               motion_ratio=0.0, object_mask=np.zeros((400, 48), np.uint8))
+
+    def test_blanket_edge_on_marker_gives_the_real_depth(self):
+        vfm, _ = self._marker_vfm()
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+        meas = self._measurement()
+        vfm._apply(meas, quality, t=1.0)
+        self.assertAlmostEqual(meas.raw_level_m, 0.20, delta=0.01)
+        self.assertTrue(meas.flood_detected)
+        self.assertEqual(meas.method, "flood_roi")
+        fields = vfm.payload_fields()
+        self.assertAlmostEqual(fields["blanket_marker_level_m"], 0.20, delta=0.01)
+        self.assertFalse(fields["blanket_calibrated"])      # no coverage curve was needed
+
+    def test_no_blue_on_marker_falls_back_to_the_flood_roi(self):
+        vfm, det = self._marker_vfm()
+        det.avg[:] = 80
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+        meas = self._measurement()
+        vfm._apply(meas, quality, t=1.0)
+        self.assertIsNone(vfm.payload_fields()["blanket_marker_level_m"])
+        self.assertEqual(meas.raw_level_m, 0.0)
+
+
+class TestLiveCameraSource(unittest.TestCase):
+    def test_builds_dahua_rtsp_source_from_saved_camera(self):
+        discovery = CameraFeedDiscovery(SimpleNamespace(), "mongodb://unused", "db", "cameras")
+        feed = discovery._config({
+            "_id": "camera-12",
+            "location_label": "Test Junction",
+            "location": {"type": "Point", "coordinates": [124.64, 8.48]},
+            "stream_config": {
+                "ipAddress": "192.168.1.108",
+                "username": "admin",
+                "password": "p@ss:word",
+            },
+        })
+
+        self.assertIsNotNone(feed)
+        self.assertEqual(feed.id, "cctv-camera-12")
+        self.assertEqual(feed.source_kind, "dahua")
+        self.assertEqual(feed.camera_document_id, "camera-12")
+        self.assertEqual(feed.video,
+                         "rtsp://admin:p%40ss%3Aword@192.168.1.108:554/cam/realmonitor?channel=1&subtype=0")
+        self.assertEqual((feed.lat, feed.lng), (8.48, 124.64))
+
+    def test_live_clip_allows_rtsp_open_and_first_frame_to_finish(self):
+        class DelayedVideoSource:
+            instance = None
+            fps_hint = 25.0
+
+            def __init__(self, *_args, **_kwargs):
+                self.timeout = 0.0
+                DelayedVideoSource.instance = self
+
+            def read(self, timeout=2.0):
+                self.timeout = timeout
+                ready = timeout >= 16.0
+                return ready, "frame" if ready else None, time.monotonic(), False
+
+            def release(self):
+                pass
+
+        with patch("worker.VideoSource", DelayedVideoSource):
+            clip = LiveCameraClip("rtsp://127.0.0.1/stream")
+            frame, _ = clip.read()
+            self.assertEqual(frame, "frame")
+            self.assertGreaterEqual(DelayedVideoSource.instance.timeout, 16.0)
+            clip.release()
+
+    def test_live_clip_pause_and_restart_clock(self):
+        class FakeVideoSource:
+            fps_hint = 25.0
+
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def read(self, timeout=2.0):
+                return True, "frame", time.monotonic(), False
+
+            def release(self):
+                pass
+
+        with patch("worker.VideoSource", FakeVideoSource):
+            clip = LiveCameraClip("rtsp://127.0.0.1/stream")
+            frame, _ = clip.read()
+            self.assertEqual(frame, "frame")
+            clip.pause()
+            paused_at = clip.video_t_s
+            time.sleep(0.01)
+            self.assertEqual(clip.video_t_s, paused_at)
+            clip.restart()
+            self.assertEqual(clip.video_t_s, 0.0)
+            clip.resume()
+            self.assertFalse(clip.paused)
+            clip.release()
+
+
 class TestMongoDocuments(unittest.TestCase):
     feed = SimpleNamespace(id="mastersons", location="Masterson's Avenue", lat=8.46, lng=124.62)
+
+    def test_dynamic_camera_updates_do_not_recreate_deleted_documents(self):
+        class FakeCollection:
+            def __init__(self):
+                self.updates = []
+
+            def update_one(self, query, update, upsert):
+                self.updates.append((query, update, upsert))
+
+        sink = MongoSink(None, "db", "cameras", "readings")
+        sink._cameras = FakeCollection()
+        camera = SimpleNamespace(
+            id="cctv-camera-12",
+            camera_document_id="camera-12",
+            location="Deleted camera",
+            lat=None,
+            lng=None,
+        )
+
+        sink._write_camera(camera, None, None)
+        sink.note_state(camera, "stopped", None)
+        sink._flush()
+
+        self.assertEqual(len(sink._cameras.updates), 2)
+        self.assertTrue(all(not upsert for _, _, upsert in sink._cameras.updates))
+
+    def test_static_feed_updates_still_create_feed_documents(self):
+        class FakeCollection:
+            def __init__(self):
+                self.upserts = []
+
+            def update_one(self, _query, _update, upsert):
+                self.upserts.append(upsert)
+
+        sink = MongoSink(None, "db", "cameras", "readings")
+        sink._cameras = FakeCollection()
+        sink._write_camera(self.feed, None, None)
+
+        self.assertEqual(sink._cameras.upserts, [True])
 
     def test_status_mapping(self):
         self.assertEqual(map_status("SAFE"), "NORMAL")
@@ -350,7 +858,7 @@ class TestWorker(unittest.TestCase):
         self.assertEqual(last["full_cover_depth_m"], 0.20)
         self.assertAlmostEqual(last["raw_level_m"], last["flood_coverage_pct"] / 100 * 0.20, delta=0.005)
         self.assertLessEqual(max(p["raw_level_m"] for p in first), 0.20)
-        self.assertFalse(last["obstruction_at_marker"])          # the marker ROI is not looked at
+        self.assertFalse(last["obstruction_at_marker"])          # no moving object crosses the marker
         self.assertTrue(all(p["road_condition"] in ("DRY", "WET", "FLOODED") for p in first))
 
     def test_pause_resume(self):
@@ -446,7 +954,10 @@ class TestMetricsCapture(unittest.TestCase):
     def test_recorder_writes_metrics_not_images(self):
         rec = MetricsRecorder(self.tmp, self.tmp, uri="mongodb://unused", db_name="CCTVs", collection="camera_metrics")
         rec._collection = coll = FakeCollection()
-        job = CaptureJob(feed=self.feed, payload={"status": "DANGER", "water_level_m": 0.55, "flood_coverage_pct": 80.0,
+        job = CaptureJob(feed=self.feed, payload={"status": "DANGER", "water_level_m": 0.55,
+                                                  "flood_coverage_pct": 80.0, "flood_water_pct": 45.0,
+                                                  "road_change_pct": 52.0, "obstruction_at_marker": True,
+                                                  "motion_ratio": 0.4, "anomaly_reason": "moving object at marker",
                                                   "image_quality": {"score": 0.8, "mode": "GOOD", "lighting": "day"}},
                          setup={"calibrated": True, "ref_height_m": 1.0, "frame_size": [960, 540]},
                          trigger="event", event="STATUS CHANGED", clean_jpeg=b"\xff\xd8clean",
@@ -459,6 +970,10 @@ class TestMetricsCapture(unittest.TestCase):
         self.assertEqual(doc["camera_id"], "feed-kauswagan")
         self.assertEqual(doc["status"], "DANGER")
         self.assertEqual(doc["water_level_m"], 0.55)
+        self.assertEqual(doc["flood_water_pct"], 45.0)
+        self.assertEqual(doc["road_change_pct"], 52.0)
+        self.assertTrue(doc["obstruction_at_marker"])
+        self.assertEqual(doc["motion_ratio"], 0.4)
         self.assertAlmostEqual(doc["classification_accuracy"], 0.75)
         self.assertIsNotNone(doc["latency"]["tdb_write_ms"])        # completed after the insert
         self.assertGreaterEqual(doc["latency"]["Tresponse_ms"], 3.0)
@@ -474,6 +989,11 @@ class TestMetricsCapture(unittest.TestCase):
             rows = list(csv.reader(f))
         self.assertEqual(rows[0], SUMMARY_HEADER)
         self.assertEqual(len(rows), 2)
+        summary = dict(zip(rows[0], rows[1]))
+        self.assertEqual(summary["flood_water_pct"], "45.0")
+        self.assertEqual(summary["road_change_pct"], "52.0")
+        self.assertEqual(summary["obstruction_at_marker"], "True")
+        self.assertEqual(summary["motion_ratio"], "0.4")
 
     def test_worker_captures_events_and_intervals(self):
         rec = MetricsRecorder(os.path.join(self.tmp, "captures"), self.tmp)     # no MongoDB: local only
@@ -545,6 +1065,17 @@ class TestHttp(unittest.TestCase):
         status, body = send("POST", "/feeds/test/actions", {"action": "explode"})
         self.assertEqual(status, 400)
         status, body = send("POST", "/feeds/test/actions", {"action": "restart"})
+        self.assertEqual(status, 200, body)
+        status, body = send("POST", "/feeds/test/actions", {"action": "blanket_test", "enabled": True})
+        self.assertEqual(status, 200, body)
+        self.assertIn("blanket_test", body.get("setup", {}))
+        status, body = send("POST", "/feeds/test/actions",
+                            {"action": "blanket_calibrate", "level_m": 0.3})
+        self.assertIn(status, (200, 409), body)      # no blanket in the dry synthetic scene
+        status, body = send("POST", "/feeds/test/actions",
+                            {"action": "blanket_calibrate", "level_m": -1})
+        self.assertEqual(status, 409)
+        status, body = send("POST", "/feeds/test/actions", {"action": "blanket_calibration_clear"})
         self.assertEqual(status, 200, body)
 
 

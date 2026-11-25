@@ -2,9 +2,9 @@
 MongoDB output for the video feeds.
 
 Two writes per feed, from a background thread so a slow network never stalls a video:
-  * the camera document in MONGODB_COLLECTION ("cctv data"), _id "feed-<id>":
-    the live level / status / OpenCV metrics, updated every second. The dashboard's
-    GET /api/cameras reads these documents like any other camera.
+  * the camera document in MONGODB_COLLECTION ("cctv data"): static feeds use the
+    "_id": "feed-<id>" document; Dahua feeds update their existing camera document.
+    Deleted Dahua camera documents are never recreated by feed updates.
   * one reading per second (plus one immediately on every event) in
     MONGODB_READINGS_COLLECTION ("flood_readings"): the history used for the
     dashboard trend and for the thesis evaluation (status accuracy, latency).
@@ -27,6 +27,14 @@ RETRY_S = 10.0
 
 def camera_doc_id(feed_id: str) -> str:
     return f"feed-{feed_id}"
+
+
+def feed_document_id(feed) -> object:
+    return getattr(feed, "camera_document_id", None) or camera_doc_id(feed.id)
+
+
+def should_upsert_camera_document(feed) -> bool:
+    return getattr(feed, "camera_document_id", None) is None
 
 
 def map_status(status: str | None) -> str | None:
@@ -82,6 +90,8 @@ def build_feed_info(feed, payload: dict | None, setup: dict | None, state: str, 
     iq = p.get("image_quality") or {}
     return {
         "feed_id": feed.id,
+        "camera_id": str(feed_document_id(feed)),
+        "source_kind": getattr(feed, "source_kind", "file"),
         "stream_path": f"/api/feeds/{feed.id}/stream",
         "frame_size": s.get("frame_size"),
         "calibrated": bool(s.get("calibrated")),
@@ -139,7 +149,7 @@ def build_reading_doc(feed, payload: dict, setup: dict | None, event: str | None
                       latency: dict | None = None, now: datetime | None = None) -> dict:
     iq = payload.get("image_quality") or {}
     return {
-        "camera_id": camera_doc_id(feed.id),
+        "camera_id": str(feed_document_id(feed)),
         "feed_id": feed.id,
         "timestamp": now or datetime.now(timezone.utc),
         "video_t_s": payload.get("video_t_s"),
@@ -253,7 +263,7 @@ class MongoSink(threading.Thread):
                 continue
             try:
                 self._cameras.update_one(
-                    {"_id": camera_doc_id(feed.id), "location": {"$exists": False}},
+                    {"_id": feed_document_id(feed), "location": {"$exists": False}},
                     {"$set": {"location": {"type": "Point", "coordinates": [feed.lng, feed.lat]}}})
             except Exception as e:
                 LOG.warning("Could not set coordinates for %s: %s", feed.id, e)
@@ -273,8 +283,9 @@ class MongoSink(threading.Thread):
                                  events, due))
         for feed, state, message in states.values():           # missing video / error / running
             if state != "running":
-                self._cameras.update_one({"_id": camera_doc_id(feed.id)},
-                                         build_camera_update(feed, None, None, state, message), upsert=True)
+                self._cameras.update_one({"_id": feed_document_id(feed)},
+                                         build_camera_update(feed, None, None, state, message),
+                                         upsert=should_upsert_camera_document(feed))
         for feed, payload, setup, t_mono, events, due in jobs:
             for event, ev_payload, ev_setup, ev_t in events:
                 self._write(feed, ev_payload, ev_setup, ev_t, event, update_camera=False)
@@ -286,8 +297,8 @@ class MongoSink(threading.Thread):
 
     def _write_camera(self, feed, payload, setup) -> float:
         t0 = time.perf_counter()
-        self._cameras.update_one({"_id": camera_doc_id(feed.id)}, build_camera_update(feed, payload, setup),
-                                 upsert=True)
+        self._cameras.update_one({"_id": feed_document_id(feed)}, build_camera_update(feed, payload, setup),
+                                 upsert=should_upsert_camera_document(feed))
         return (time.perf_counter() - t0) * 1000.0
 
     def _write(self, feed, payload, setup, t_mono, event, update_camera: bool):

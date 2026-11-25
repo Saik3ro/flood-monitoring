@@ -19,7 +19,7 @@ LOG = logging.getLogger("FloodMonitoring")
 @dataclass
 class Measurement:
     raw_level_m: float
-    motion_ratio: float          # share of the marker zone covered by moving objects
+    motion_ratio: float          # moving-object share of the tallest obstructed marker segment
     confidence: float
     flood_coverage: float        # share of the flood ROI covered by water (0..1)
     flood_detected: bool
@@ -591,16 +591,17 @@ class FloodDetector:
             return level, (int(level * RECT_PPM) if level > 0 else -1), True, step_level
         return scan_level, last, False, step_level
 
-    def _obstruction(self, prof, level):
+    def _obstruction(self, prof, _level):
         """Obstruction = a moving object covering a TALL part of the marker (car, person).
-        The rising / rippling water line also "moves", but only as a thin horizontal band."""
+        The rising / rippling water line also "moves", but only as a thin horizontal band. Measure
+        coverage within the obstructed segment so the ratio agrees with the row/height thresholds."""
         o_up = prof["o_up"]
         covered = np.concatenate([[0], (o_up > self.obstruction_row_cover).astype(np.int8), [0]])
         edges = np.flatnonzero(np.diff(covered))
-        longest_m = float((edges[1::2] - edges[0::2]).max() / RECT_PPM) if edges.size else 0.0
-        obstructed = longest_m >= self.min_obstruction_m
-        zone = max(1, int(max(level, 0.5) * RECT_PPM))
-        motion_ratio = float(o_up[:zone].mean()) if obstructed else 0.0
+        segments = [(start, end) for start, end in zip(edges[0::2], edges[1::2])
+                    if (end - start) / RECT_PPM >= self.min_obstruction_m]
+        obstructed = bool(segments)
+        motion_ratio = max((float(o_up[start:end].mean()) for start, end in segments), default=0.0)
         return motion_ratio, obstructed
 
     def _confidence(self, prof, last, level, coverage, flood_visible, q):

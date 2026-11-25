@@ -108,10 +108,26 @@ class FloodKalman:
         return float(np.clip(z_now, 0, MARKER_MAX_M * 1.1)), float(slope)
 
     def step(self, z: float, t: float, motion_ratio: float, reliable: bool = True,
-             why: str | None = None, quality: float = 1.0, support: bool = True) -> FilterResult:
+             why: str | None = None, quality: float = 1.0, support: bool = True,
+             direct_measurement: bool = False) -> FilterResult:
         if not reliable:
             return self._hold(t, why)
         self.last_good_t = t
+        if direct_measurement:
+            level = float(np.clip(z, 0.0, MARKER_MAX_M * 1.1))
+            if self.kf is None:
+                rate = 0.0
+            else:
+                dt = 1.0 if self.t_prev is None else float(np.clip(t - self.t_prev, 1e-3, 5.0))
+                previous = float(self.kf.statePost[0, 0])
+                rate = float(np.clip((level - previous) / dt, -self.max_rate, self.max_rate))
+            moving = motion_ratio > self.motion_thresh
+            self._init(level, t, rate)
+            self.last_good_t = t
+            self.recent.clear()
+            self.bias = 0.0
+            reason = "moving object at marker" if moving else None
+            return FilterResult(level, rate * 60.0, moving, reason, 0.0)
         if self.kf is None:
             self._init(z, t)
             return FilterResult(z, 0.0, False, None, 0.0)

@@ -4,6 +4,9 @@ export type FloodStatus = "NORMAL" | "ALERT" | "DANGER";
 export interface StreamConfig {
   ipAddress: string;
   port?: number;
+  rtspPort?: number;
+  rtspChannel?: number;
+  rtspSubtype?: number;
   username?: string;
   password?: string;
   snapshotPath?: string;
@@ -12,17 +15,6 @@ export interface StreamConfig {
 export interface RoiPoint {
   x: number;
   y: number;
-}
-
-export interface CameraEvaluation {
-  status?: FloodStatus;
-  water_level?: number;
-  water_ratio?: number;
-  pixel_detection_accuracy?: number;
-  classification_accuracy?: number;
-  processed_image_path?: string;
-  captured_at?: string;
-  source?: string;
 }
 
 export interface Camera {
@@ -40,6 +32,9 @@ export interface Camera {
     width: number;
     height: number;
     vertices?: RoiPoint[];
+    imageWidth?: number;
+    imageHeight?: number;
+    openCvSynced?: boolean;
   };
   hsvThresholds: {
     h_min: number;
@@ -49,7 +44,6 @@ export interface Camera {
     v_min: number;
     v_max: number;
   };
-  last_evaluation?: CameraEvaluation;
   feed?: FeedInfo;
 }
 
@@ -66,6 +60,7 @@ export interface FeedImageQuality {
 /** OpenCV video feed attached to a camera (written by feed-service, see feed-service/README.md). */
 export interface FeedInfo {
   feedId: string;
+  sourceKind: "file" | "dahua";
   streamPath: string;
   frameSize: [number, number] | null;
   calibrated: boolean;
@@ -109,6 +104,14 @@ export interface FeedPayload {
   road_condition?: "DRY" | "WET" | "FLOODED" | null;
   /** Feed service: "flood_roi" when the virtual marker's level comes from the flood ROI. */
   level_source?: "flood_roi" | "marker";
+  /** Raw blue-blanket share of the flood ROI (%), before the FLOODED gate. */
+  flood_water_pct?: number;
+  /** Share of the flood ROI that no longer matches the dry reference (%). */
+  road_change_pct?: number;
+  /** True once the live blanket test has a coverage-to-marker curve. */
+  blanket_calibrated?: boolean;
+  /** Blanket edge measured directly on the physical marker, when it is visible (metres). */
+  blanket_marker_level_m?: number | null;
   /** Feed service: colour of the remembered physical-marker band the water reaches. */
   marker_color?: "GREEN" | "YELLOW" | "RED";
   anomaly?: boolean;
@@ -145,6 +148,17 @@ export interface FeedSetup {
     learned_at: string;
     px_per_m: number;
     cm_per_px: number;
+  } | null;
+  /** Live blue-blanket depth test: the reported level comes from the flood ROI. */
+  blanket_test?: boolean;
+  /** Operator-recorded coverage -> physical-marker depths (live feeds). */
+  blanket_calibration?: {
+    enabled: boolean;
+    ready: boolean;
+    points: { coverage: number; level_m: number }[];
+    ref_height_m: number;
+    frame_size: [number, number] | null;
+    learned_at: string | null;
   } | null;
 }
 

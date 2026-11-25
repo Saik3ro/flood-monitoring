@@ -39,7 +39,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from mongo_sink import EventTracker, camera_doc_id, map_status
+from mongo_sink import EventTracker, feed_document_id, map_status
 
 LOG = logging.getLogger("feed-service")
 
@@ -51,7 +51,8 @@ ACCURACY_METHOD = "cameraTest.py compute_accuracy (self-referenced, no ground tr
 LATENCY_KEYS = ("tcapture_ms", "tprocessing_ms", "thsv_classification_ms", "tkalman_ms", "tsnapshot_ms",
                 "tdb_write_ms", "tsync_ms", "troute_ms", "Tresponse_ms")
 SUMMARY_HEADER = (["camera_id", "timestamp", "location", "trigger", "event", "loop_index", "video_t_s",
-                   "water_level_m", "status", "flood_coverage_pct", "confidence", "data_valid"]
+                   "water_level_m", "status", "flood_coverage_pct", "flood_water_pct", "road_change_pct",
+                   "obstruction_at_marker", "motion_ratio", "confidence", "data_valid", "anomaly_reason"]
                   + list(LATENCY_KEYS)
                   + ["pixel_detection_accuracy", "classification_accuracy", "snapshot_file",
                      "processed_image_path", "db_written"])
@@ -134,7 +135,7 @@ def build_metrics_doc(job: CaptureJob, snapshot: dict, reference_ratio: float | 
     p, feed = job.payload, job.feed
     iq = p.get("image_quality") or {}
     doc = {
-        "camera_id": camera_doc_id(feed.id),
+        "camera_id": str(feed_document_id(feed)),
         "feed_id": feed.id,
         "location_label": feed.location,
         "capture_id": capture_name(feed.id, job.captured_at),
@@ -154,6 +155,10 @@ def build_metrics_doc(job: CaptureJob, snapshot: dict, reference_ratio: float | 
         "above_range": p.get("above_range"),
         "flood_detected": p.get("flood_detected"),
         "flood_coverage_pct": p.get("flood_coverage_pct"),
+        "flood_water_pct": p.get("flood_water_pct"),
+        "road_change_pct": p.get("road_change_pct"),
+        "obstruction_at_marker": p.get("obstruction_at_marker"),
+        "motion_ratio": p.get("motion_ratio"),
         "confidence": p.get("confidence"),
         "data_valid": p.get("data_valid"),
         "anomaly_reason": p.get("anomaly_reason"),
@@ -321,7 +326,9 @@ class MetricsRecorder(threading.Thread):
         row = [record.get("camera_id"), record.get("capture_id", "").rsplit("_", 1)[-1], record.get("location_label"),
                record.get("trigger"), record.get("event") or "", record.get("loop_index"), record.get("video_t_s"),
                record.get("water_level_m"), record.get("status"), record.get("flood_coverage_pct"),
-               record.get("confidence"), record.get("data_valid")]
+               record.get("flood_water_pct"), record.get("road_change_pct"), record.get("obstruction_at_marker"),
+               record.get("motion_ratio"), record.get("confidence"), record.get("data_valid"),
+               record.get("anomaly_reason")]
         row += [lat.get(k) for k in LATENCY_KEYS]
         row += [record.get("pixel_detection_accuracy"), record.get("classification_accuracy"),
                 snap.get("file"), snap.get("processed_file"), record.get("db_written")]

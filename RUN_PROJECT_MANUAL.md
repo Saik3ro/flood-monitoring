@@ -13,6 +13,8 @@ The project consists of two programs:
 
 Both programs must remain running. Start the feed service first, then start the dashboard.
 
+The Masterson's and Kauswagan feeds are local demo videos. Other saved CCTV cameras with an IP address are discovered by the feed service and processed over Dahua RTSP (port 554, channel 1, main stream by default). New/updated camera settings may take up to 5 seconds to appear as OpenCV feeds.
+
 ## 2. Requirements
 
 Install the following before the first run:
@@ -197,6 +199,8 @@ Use the Camera Config page to:
 6. Capture or restore the dry reference.
 
 For the supplied demo clips, the saved setups and marker memory are loaded automatically at startup.
+
+For a new Dahua CCTV, enter its IP address and credentials in Camera Config. The RTSP URL is built automatically using port 554, channel 1 and main-stream subtype 0. Once discovered, the live RTSP feed and OpenCV controls appear in the page. Configure the flood ROI, marker ROI and dry reference directly on that feed; there is no separate snapshot preview or fetch button. Demo cameras show disabled connection fields because they use local recordings.
 
 ## 10. OpenCV standalone program
 

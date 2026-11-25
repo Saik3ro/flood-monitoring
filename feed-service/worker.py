@@ -1,5 +1,5 @@
 """
-One video feed: the floodmon pipeline running headless on a looping clip.
+One video feed: the floodmon pipeline running headless on a looping clip or live Dahua camera.
 
 The worker is a copy of the start-up and key-handling glue of
 OpenCV-FloodMonitoring-main/floodmon/app.py (which keeps that glue inside main()).
@@ -31,6 +31,8 @@ from floodmon.modes import ReferenceGuard
 from floodmon.pipeline import Monitor
 from floodmon.quality import SMALL, classify_lighting, enhance_for_display
 from floodmon.ui import MARKER_COLOR, draw_overlay
+from floodmon.video import VideoSource, mask_url
+from blanket_calibration import MIN_POINTS, BlanketCalibration
 from metrics_capture import CAPTURE_INTERVAL_S, CaptureJob, CaptureScheduler
 from virtual_flood_marker import VirtualFloodMarker
 
@@ -39,7 +41,7 @@ LOG = logging.getLogger("feed-service")
 ROAD_COLOR = {"DRY": (160, 200, 160), "WET": (235, 190, 60), "FLOODED": (0, 140, 255)}    # BGR
 
 ACTIONS = ("capture_reference", "virtual_marker", "virtual_unlock", "remember_marker", "save", "restart",
-           "pause", "resume")
+           "pause", "resume", "blanket_test", "blanket_calibrate", "blanket_calibration_clear")
 
 # draw_overlay (floodmon.ui) draws the virtual marker with floodmon's standard bands. A feed that
 # remembers its physical marker draws that one instead: the worker thread that is drawing names its
@@ -56,16 +58,21 @@ def _draw_virtual_marker(out, mg, level, raw, anomaly):
 
 
 floodmon_ui.draw_virtual_marker = _draw_virtual_marker
-COMMAND_TIMEOUT_S = 3.0
+COMMAND_TIMEOUT_S = 10.0
+MIN_CALIB_COVERAGE = 0.005    # ignore a "capture" when there is no blanket in the flood ROI
 MISSING_VIDEO_RETRY_S = 10.0
+LIVE_STARTUP_TIMEOUT_S = 20.0
+LIVE_FRAME_TIMEOUT_S = 2.0
 
 
 @dataclass
 class FeedConfig:
     id: str
     location: str
-    video: str                      # absolute path of the clip
+    video: str                      # absolute clip path or RTSP URL
     setup_dir: str                  # flood_config.json + dry references for this feed
+    source_kind: str = "file"       # file | dahua
+    camera_document_id: object | None = None
     lat: float | None = None
     lng: float | None = None
     max_width: int = 960
@@ -259,6 +266,67 @@ class LoopingClip:
         self.cap.release()
 
 
+class LiveCameraClip:
+    """Adapt floodmon's reconnecting live source to the feed worker's clip interface."""
+
+    def __init__(self, url: str):
+        self.source = VideoSource(url, "dahua", label="Dahua CCTV")
+        self.fps = self.source.fps_hint
+        self.duration_s = None
+        self.last_read_ms = 0.0
+        self.wrapped = False
+        self.skipped = 0
+        self.paused = False
+        self._received_frame = False
+        self._paused_at: float | None = None
+        self._last_t = time.monotonic()
+        self._elapsed_s = 0.0
+        self._clock_started_at = time.monotonic()
+
+    @property
+    def video_t_s(self) -> float:
+        if self.paused:
+            return self._elapsed_s
+        return self._elapsed_s + time.monotonic() - self._clock_started_at
+
+    @property
+    def held_t(self) -> float:
+        if not self.paused or self._paused_at is None:
+            return self._last_t
+        return self._last_t + time.monotonic() - self._paused_at
+
+    def read(self):
+        t0 = time.perf_counter()
+        timeout = LIVE_FRAME_TIMEOUT_S if self._received_frame else LIVE_STARTUP_TIMEOUT_S
+        ok, frame, t, _ = self.source.read(timeout=timeout)
+        self.last_read_ms = (time.perf_counter() - t0) * 1000.0
+        self.fps = self.source.fps_hint or self.fps
+        if not ok:
+            return None, t
+        self._received_frame = True
+        self._last_t = t
+        return frame, t
+
+    def pause(self):
+        if not self.paused:
+            self._elapsed_s = self.video_t_s
+            self.paused = True
+            self._paused_at = time.monotonic()
+
+    def resume(self):
+        if self.paused:
+            self.paused = False
+            self._paused_at = None
+            self._clock_started_at = time.monotonic()
+
+    def restart(self):
+        self._elapsed_s = 0.0
+        self._clock_started_at = time.monotonic()
+
+    def release(self):
+        self.source.release()
+
+
 def placeholder_jpeg(text: str, sub: str = "", size=(960, 540), quality: int = 75) -> bytes:
     img = np.full((size[1], size[0], 3), 28, np.uint8)
     font = cv2.FONT_HERSHEY_SIMPLEX
@@ -325,10 +393,13 @@ class FeedWorker(threading.Thread):
         with self._cond:
             return {
                 "id": self.cfg.id,
+                "camera_id": str(self.cfg.camera_document_id or f"feed-{self.cfg.id}"),
                 "location": self.cfg.location,
                 "state": self.state,
                 "message": self.message,
-                "video": os.path.basename(self.cfg.video),
+                "video": os.path.basename(self.cfg.video) if self.cfg.source_kind == "file"
+                         else "Dahua RTSP camera",
+                "source_kind": self.cfg.source_kind,
                 "coordinates": {"lat": self.cfg.lat, "lng": self.cfg.lng},
                 "loop_index": self.loop_index,
                 "setup": self._setup,
@@ -366,7 +437,7 @@ class FeedWorker(threading.Thread):
     # ---- worker thread ---------------------------------------------------
     def run(self):
         while not self._stop_event.is_set():
-            if not os.path.isfile(self.cfg.video):
+            if self.cfg.source_kind == "file" and not os.path.isfile(self.cfg.video):
                 # placeholder first: a viewer that sees the new state always gets a frame too
                 self._publish_placeholder("Video not found", os.path.basename(self.cfg.video))
                 self._set_state("missing_video", f"video file {os.path.basename(self.cfg.video)} not found "
@@ -425,11 +496,17 @@ class FeedWorker(threading.Thread):
                            "--max-width", str(cfg.max_width)])
         cal = Calibration.load(cfg.config_path)
         cal.camera_id = cfg.id
-        clip = LoopingClip(cfg.video, realtime=self.realtime)
+        clip = (LoopingClip(cfg.video, realtime=self.realtime) if cfg.source_kind == "file"
+                else LiveCameraClip(cfg.video))
         try:
             frame, t = clip.read()
             if frame is None:
-                raise RuntimeError(f"no frames in {cfg.video}")
+                if cfg.source_kind == "dahua":
+                    raise RuntimeError(
+                        f"no RTSP frames received within {LIVE_STARTUP_TIMEOUT_S:g}s; "
+                        "check the camera stream, credentials, channel, and subtype"
+                    )
+                raise RuntimeError("no frames received from the video source")
             frame = self._resize(frame)
             H, W = frame.shape[:2]
             cal = cal.scaled_to(W, H)
@@ -442,10 +519,23 @@ class FeedWorker(threading.Thread):
                 cal.lens_applied = False
                 cal.save(cfg.config_path)
 
-            mon = Monitor(args, cal, frame.shape, source_kind="file", start_time=None, save_setup=save_setup)
+            # the live blanket test's coverage-to-marker curve belongs to this exact ROI / scale
+            blanket = BlanketCalibration.load(cfg.setup_dir)
+            if blanket is None:
+                blanket = BlanketCalibration(ref_height_m=float(cal.ref_height_m),
+                                             frame_size=[W, H], flood_roi=cal.flood_roi)
+            elif not blanket.matches(cal, (W, H)):
+                LOG.warning("[%s] blanket calibration no longer matches the ROIs/size - points cleared",
+                            cfg.id)
+                blanket = BlanketCalibration(enabled=blanket.enabled, ref_height_m=float(cal.ref_height_m),
+                                             frame_size=[W, H], flood_roi=cal.flood_roi)
+
+            mon = Monitor(args, cal, frame.shape, source_kind=cfg.source_kind, start_time=None,
+                          save_setup=save_setup)
             # virtual marker measured from the flood ROI + road condition; installed before the
             # stage timers so its work is part of the timed water detection
-            vfm = VirtualFloodMarker(mon, cal, full_depth_m=cfg.flood_full_depth_m)
+            vfm = VirtualFloodMarker(mon, cal, full_depth_m=cfg.flood_full_depth_m,
+                                     live_source=cfg.source_kind == "dahua", blanket=blanket)
             stage: dict = {}
             install_stage_timers(mon, stage)
             det = mon.det
@@ -463,6 +553,7 @@ class FeedWorker(threading.Thread):
                                             args.night_brightness))
 
             def reference_captured(light, bgr, replaced=False):
+                vfm.reset()
                 tag = "_virtual" if (replaced or cal.virtual_marker) else ""
                 name = f"reference_dry_{cal.camera_id}_{light}{tag}.png"
                 cv2.imwrite(os.path.join(cfg.setup_dir, name), bgr)
@@ -475,15 +566,17 @@ class FeedWorker(threading.Thread):
                 LOG.info("[%s] saved %s dry reference: %s", cfg.id, light, name)
             det.on_reference_captured = reference_captured
 
-            ctx = dict(args=args, cal=cal, mon=mon, vfm=vfm, clip=clip, save_setup=save_setup, W=W, H=H,
+            ctx = dict(args=args, cal=cal, mon=mon, vfm=vfm, blanket=blanket, clip=clip, save_setup=save_setup,
+                       W=W, H=H,
                        guard=ReferenceGuard(wet_coverage=args.wet_coverage, wet_level=args.wet_level),
                        view_frame=frame, meas=None, q=det.quality, t=t, stage=stage,
                        captures=CaptureScheduler(self.capture_interval_s), memory=None)
             self._set_memory(ctx, self._load_memory(cal, W, H))
             self._ctx = ctx
             self._set_state("running", None)
-            LOG.info("[%s] playing %s (%dx%d, %.1f fps, %s)", cfg.id, os.path.basename(cfg.video), W, H,
-                     clip.fps, f"{clip.duration_s:.0f} s" if clip.duration_s else "unknown length")
+            source_label = os.path.basename(cfg.video) if cfg.source_kind == "file" else mask_url(cfg.video)
+            LOG.info("[%s] processing %s (%dx%d, %.1f fps, %s)", cfg.id, source_label, W, H,
+                     clip.fps, f"{clip.duration_s:.0f} s" if clip.duration_s else "live")
             self._loop(ctx, frame, t)
         finally:
             self._ctx = None
@@ -675,10 +768,13 @@ class FeedWorker(threading.Thread):
             "virtual_marker": cal.virtual_marker,
             "references": refs,
             "calibrated": bool(cal.ready and not cal.is_default),
+            "source_kind": self.cfg.source_kind,
             "capturing": mon.det.capture is not None,
             "conversion_hint": mon.vmark.status_text(),
             "paused": ctx["clip"].paused,
             "marker_memory": ctx["memory"].summary() if ctx["memory"] is not None else None,
+            "blanket_test": bool(ctx["blanket"].enabled and ctx["vfm"].live_source),
+            "blanket_calibration": ctx["blanket"].summary(),
         }
 
     def _new_loop(self, ctx):
@@ -718,6 +814,15 @@ class FeedWorker(threading.Thread):
             ctx["vfm"].reset()
             ctx["save_setup"]()
             msg = "Setup applied and saved. Capture a dry reference if the view changed."
+            blanket = ctx["blanket"]
+            if ("flood_roi" in data or "ref_height_m" in data) and blanket.points:
+                blanket.clear()
+                blanket.ref_height_m = float(cal.ref_height_m)
+                blanket.frame_size = [ctx["W"], ctx["H"]]
+                blanket.flood_roi = cal.flood_roi
+                blanket.save(self.cfg.setup_dir)
+                ctx["vfm"].set_calibration(blanket)
+                msg += " The blanket calibration was cleared: record the marker heights again."
             if ctx["memory"] is not None and not ctx["memory"].matches(cal):
                 marker_memory.delete(self.cfg.setup_dir)          # it was read through the old marker ROI
                 self._set_memory(ctx, None)
@@ -730,6 +835,7 @@ class FeedWorker(threading.Thread):
                                          mon.last_motion_t)
             if go:
                 mon.record_anchors(ctx["view_frame"])
+                ctx["vfm"].begin_reference_capture()
                 mon.det.start_capture(q.lighting, reason="manual")
                 mon.kalman.reset()
             return {"ok": go, "message": msg, "needs_confirm": not go}
@@ -744,6 +850,55 @@ class FeedWorker(threading.Thread):
         if kind == "remember_marker":
             ok, msg = self._remember_marker(ctx)
             return {"ok": ok, "message": msg}
+        if kind == "blanket_test":
+            enabled = data.get("enabled")
+            if not isinstance(enabled, bool):
+                return {"ok": False, "message": "enabled must be true or false."}
+            blanket = ctx["blanket"]
+            blanket.enabled = enabled
+            blanket.save(self.cfg.setup_dir)
+            ctx["vfm"].set_blanket_mode(enabled)
+            if enabled:
+                mon.kalman.reset()
+            return {"ok": True,
+                    "message": ("Blanket test ON: the level now comes from the blue blanket in the flood ROI."
+                                if enabled else
+                                "Blanket test OFF: the physical marker measures the level again."),
+                    "setup": self._setup_snapshot(ctx)}
+        if kind == "blanket_calibrate":
+            level = data.get("level_m")
+            if not _is_num(level) or float(level) <= 0:
+                return {"ok": False, "message": "level_m must be a positive number (metres on the marker)."}
+            level = float(level)
+            if level > float(cal.ref_height_m) + 1e-6:
+                return {"ok": False,
+                        "message": f"level_m must be at or below the marker's {cal.ref_height_m:g} m top."}
+            coverage = ctx["vfm"].flood_pct / 100.0
+            if coverage < MIN_CALIB_COVERAGE:
+                return {"ok": False,
+                        "message": f"No blue blanket in the flood ROI ({coverage * 100:.1f} %). "
+                                   "Lay it at the marker height, then record again."}
+            blanket = ctx["blanket"]
+            blanket.add(coverage, level)
+            blanket.save(self.cfg.setup_dir)
+            ctx["vfm"].set_calibration(blanket)
+            msg = (f"Recorded {coverage * 100:.1f} % blanket coverage at {level:.2f} m "
+                   f"({len(blanket.points)} point(s)).")
+            mem = ctx["memory"]
+            if mem is not None:
+                msg += f" Marker band: {mem.color_at(level)}."
+            if blanket.ready:
+                msg += " Coverage-to-marker calibration is active."
+            else:
+                msg += f" Record at least {MIN_POINTS} marker heights to activate it."
+            return {"ok": True, "message": msg, "setup": self._setup_snapshot(ctx)}
+        if kind == "blanket_calibration_clear":
+            blanket = ctx["blanket"]
+            blanket.clear()
+            blanket.save(self.cfg.setup_dir)
+            ctx["vfm"].set_calibration(blanket)
+            return {"ok": True, "message": "Blanket calibration points cleared.",
+                    "setup": self._setup_snapshot(ctx)}
         if kind == "virtual_unlock":
             msg = mon.vmark.unlock()
             return {"ok": not msg.startswith("The marker is not locked"), "message": msg}
@@ -756,8 +911,12 @@ class FeedWorker(threading.Thread):
             self._new_loop(ctx)
             if clip.paused:
                 ctx["step"] = True                   # show the first (dry) frame, stay paused
-                return {"ok": True, "message": "Video restarted - paused on the first frame (dry scene)."}
-            return {"ok": True, "message": "Video restarted from the beginning (dry scene)."}
+                if self.cfg.source_kind == "file":
+                    return {"ok": True, "message": "Video restarted - paused on the first frame (dry scene)."}
+                return {"ok": True, "message": "Measurement reset - live camera remains paused."}
+            if self.cfg.source_kind == "file":
+                return {"ok": True, "message": "Video restarted from the beginning (dry scene)."}
+            return {"ok": True, "message": "Measurement reset for the live camera."}
         if kind == "pause":
             clip.pause()
             return {"ok": True, "message": "Video paused - the frozen frame is still measured, "

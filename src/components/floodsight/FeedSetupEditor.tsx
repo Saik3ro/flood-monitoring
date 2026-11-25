@@ -28,6 +28,9 @@ type FeedAction =
   | "virtual_marker"
   | "virtual_unlock"
   | "remember_marker"
+  | "blanket_test"
+  | "blanket_calibrate"
+  | "blanket_calibration_clear"
   | "save"
   | "restart"
   | "pause"
@@ -83,7 +86,13 @@ function samePoints(a: Point[], b: Point[]): boolean {
  * (flood ROI polygon, 4-corner marker ROI, reference height, dry reference 'b',
  * virtual marker 'x' / Shift+X, save 's'), applied live by the feed service.
  */
-export function FeedSetupEditor({ feedId }: { feedId: string }) {
+export function FeedSetupEditor({
+  feedId,
+  sourceKind = "file",
+}: {
+  feedId: string;
+  sourceKind?: "file" | "dahua";
+}) {
   const { data, error } = useFeedReading(feedId);
   const setup = data?.setup ?? null;
   const running = data?.state === "running";
@@ -96,6 +105,7 @@ export function FeedSetupEditor({ feedId }: { feedId: string }) {
   const [overlay, setOverlay] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [lastMessage, setLastMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [calibrationLevel, setCalibrationLevel] = useState("0.30");
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   // Follow the service's setup until the admin starts editing.
@@ -207,10 +217,10 @@ export function FeedSetupEditor({ feedId }: { feedId: string }) {
     if (result?.ok) setDirty(false);
   }
 
-  function runAction(action: FeedAction, label: string) {
+  function runAction(action: FeedAction, label: string, data?: Record<string, unknown>) {
     return call(label, `/api/feeds/${encodeURIComponent(feedId)}/actions`, {
       method: "POST",
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, ...data }),
     });
   }
 
@@ -221,6 +231,27 @@ export function FeedSetupEditor({ feedId }: { feedId: string }) {
       : setup.marker_mode === "converting"
         ? "Marker Removed - Convert (2/2)"
         : "Virtual Marker Active";
+
+  const blanketCalibration = setup?.blanket_calibration ?? null;
+  const blanketCoverage = data?.reading?.flood_water_pct;
+  // Use the remembered marker's actual band edges when available, otherwise the canonical bands.
+  const calibrationPresets = [
+    {
+      label: "Green → Yellow",
+      level: setup?.marker_memory?.bands.find((b) => b.color === "GREEN")?.to_m ?? 0.3,
+    },
+    {
+      label: "Yellow → Red",
+      level: setup?.marker_memory?.bands.find((b) => b.color === "YELLOW")?.to_m ?? 0.5,
+    },
+    { label: "Top of marker", level: setup?.ref_height_m ?? 1 },
+  ];
+
+  function recordCalibrationPoint() {
+    const level = Number(calibrationLevel);
+    if (!Number.isFinite(level) || level <= 0) return;
+    void runAction("blanket_calibrate", "Record marker height", { level_m: level });
+  }
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -340,8 +371,10 @@ export function FeedSetupEditor({ feedId }: { feedId: string }) {
         <p className="text-xs text-muted-foreground">
           Drag the <span className="font-semibold text-roi-flood">Flood ROI</span> (Road Area) and
           the <span className="font-semibold text-roi-marker">Marker ROI</span> (Bottom Edge = Road,
-          0 m; Top Edge = Reference Height), Then Apply. Restart the Video, Pause It on the Dry
-          Scene, Then Capture the Dry Reference.
+          0 m; Top Edge = Reference Height), then apply.{" "}
+          {sourceKind === "file"
+            ? "Restart the video, pause it on the dry scene, then capture the dry reference."
+            : "Pause the live feed on a dry scene, then capture the dry reference."}
         </p>
 
         <div className="flex flex-wrap items-end gap-3">
@@ -391,12 +424,7 @@ export function FeedSetupEditor({ feedId }: { feedId: string }) {
               <RotateCcw className="h-3.5 w-3.5" />
               Reset
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={applySetup}
-              disabled={!running || !dirty || busy !== null}
-            >
+            <Button type="button" size="sm" onClick={applySetup} disabled={!dirty || busy !== null}>
               Apply ROI
             </Button>
           </div>
@@ -409,33 +437,41 @@ export function FeedSetupEditor({ feedId }: { feedId: string }) {
             onClick={() =>
               paused ? runAction("resume", "Play video") : runAction("pause", "Pause video")
             }
-            disabled={!running || busy !== null}
+            disabled={busy !== null}
             aria-pressed={paused}
             title={
               paused
-                ? "Continue playing the clip"
-                : "Like 'p': freeze the clip on the current frame (it is still measured)"
+                ? sourceKind === "file"
+                  ? "Continue playing the clip"
+                  : "Resume reading the live camera"
+                : sourceKind === "file"
+                  ? "Like 'p': freeze the clip on the current frame (it is still measured)"
+                  : "Freeze the displayed frame; measurements continue on it until resumed"
             }
           >
             {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-            {paused ? "Play Video" : "Pause Video"}
+            {paused ? (sourceKind === "file" ? "Play Video" : "Resume Live Feed") : "Pause Feed"}
           </Button>
           <Button
             type="button"
             variant="secondary"
             onClick={() => runAction("restart", "Restart video")}
-            disabled={!running || busy !== null}
-            title="Jump back to the dry scene at the start of the clip (stays paused if paused)"
+            disabled={busy !== null}
+            title={
+              sourceKind === "file"
+                ? "Jump back to the dry scene at the start of the clip (stays paused if paused)"
+                : "Reset the measurement filter without changing the live camera"
+            }
           >
             <SkipBack className="h-4 w-4" />
-            Restart Video
+            {sourceKind === "file" ? "Restart Video" : "Reset Measurement"}
           </Button>
           <Button
             type="button"
             variant="secondary"
             className="sm:col-span-2"
             onClick={() => runAction("capture_reference", "Capture dry reference")}
-            disabled={!running || busy !== null}
+            disabled={busy !== null}
             title="Like 'b': the road must be dry and still; press again within 5 s to capture anyway"
           >
             <CameraIcon className="h-4 w-4" />
@@ -445,7 +481,7 @@ export function FeedSetupEditor({ feedId }: { feedId: string }) {
             type="button"
             variant="secondary"
             onClick={() => runAction("virtual_marker", "Virtual marker")}
-            disabled={!running || busy !== null || setup?.marker_mode === "virtual"}
+            disabled={busy !== null || setup?.marker_mode === "virtual"}
             title="Like 'x': lock the marker geometry, then (after removing the physical marker) convert"
           >
             <Lock className="h-4 w-4" />
@@ -455,7 +491,7 @@ export function FeedSetupEditor({ feedId }: { feedId: string }) {
             type="button"
             variant="secondary"
             onClick={() => runAction("virtual_unlock", "Unlock marker")}
-            disabled={!running || busy !== null || !locked}
+            disabled={busy !== null || !locked}
             title="Like Shift+X: unlock the marker so it can be moved again"
           >
             <Unlock className="h-4 w-4" />
@@ -466,7 +502,7 @@ export function FeedSetupEditor({ feedId }: { feedId: string }) {
             variant="secondary"
             className="sm:col-span-2"
             onClick={() => runAction("remember_marker", "Remember physical marker")}
-            disabled={!running || busy !== null}
+            disabled={busy !== null}
             title="While the physical marker is in view (pause on the dry scene): remember its green / yellow / red bands for the virtual marker. Locking does this too."
           >
             <Palette className="h-4 w-4" />
@@ -477,11 +513,114 @@ export function FeedSetupEditor({ feedId }: { feedId: string }) {
           type="button"
           className="w-full"
           onClick={() => runAction("save", "Save setup")}
-          disabled={!running || busy !== null}
+          disabled={busy !== null}
         >
           <Save className="h-4 w-4" />
           Save OpenCV Setup
         </Button>
+
+        {sourceKind === "dahua" ? (
+          <div className="space-y-2.5 rounded-xl border border-border bg-muted/40 p-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-xs font-semibold">Blue blanket depth test</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Keep the physical marker in view. Lay the blanket at a known marker height, record
+                  its flood-ROI coverage, then repeat at two or more heights.
+                </p>
+              </div>
+              <Switch
+                checked={Boolean(setup?.blanket_test)}
+                onCheckedChange={(enabled) =>
+                  void runAction(
+                    "blanket_test",
+                    enabled ? "Enable blanket test" : "Disable blanket test",
+                    {
+                      enabled,
+                    },
+                  )
+                }
+                disabled={busy !== null || !running}
+                aria-label="Blue blanket depth test"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <Chip tone={blanketCoverage != null && blanketCoverage > 0 ? "ok" : "warn"}>
+                Blanket coverage:{" "}
+                {blanketCoverage != null ? `${blanketCoverage.toFixed(1)} %` : "–"}
+              </Chip>
+              {data?.reading?.blanket_marker_level_m != null ? (
+                <Chip tone="ok">
+                  Marker edge: {data.reading.blanket_marker_level_m.toFixed(2)} m
+                </Chip>
+              ) : null}
+              <Chip tone={blanketCalibration?.ready ? "ok" : "warn"}>
+                {blanketCalibration?.ready
+                  ? "Calibrated to marker"
+                  : `${blanketCalibration?.points?.length ?? 0}/${2} marker heights`}
+              </Chip>
+              <span className="text-muted-foreground">
+                Reading:{" "}
+                {data?.reading?.level_source === "flood_roi" ? "flood ROI" : "physical marker"}
+              </span>
+            </div>
+            {blanketCalibration?.points?.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                {blanketCalibration.points.map((point) => (
+                  <Chip key={`${point.coverage}-${point.level_m}`}>
+                    {point.level_m.toFixed(2)} m → {(point.coverage * 100).toFixed(1)} %
+                  </Chip>
+                ))}
+              </div>
+            ) : null}
+            <div className="flex flex-wrap gap-1.5">
+              {calibrationPresets.map((preset) => (
+                <Button
+                  key={preset.label}
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-[11px]"
+                  onClick={() => setCalibrationLevel(preset.level.toFixed(2))}
+                  disabled={busy !== null}
+                >
+                  {preset.label} {preset.level.toFixed(2)} m
+                </Button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={setup?.ref_height_m ?? 1}
+                value={calibrationLevel}
+                onChange={(event) => setCalibrationLevel(event.target.value)}
+                className="h-8 w-24"
+                aria-label="Blanket height on the marker in metres"
+              />
+              <Button
+                type="button"
+                size="sm"
+                onClick={recordCalibrationPoint}
+                disabled={busy !== null || !running}
+              >
+                Record marker height
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  void runAction("blanket_calibration_clear", "Clear blanket calibration")
+                }
+                disabled={busy !== null || !blanketCalibration?.points?.length}
+              >
+                Clear calibration
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
         {setup?.conversion_hint ? (
           <p className="rounded-lg border border-border bg-muted/50 p-2.5 text-xs">

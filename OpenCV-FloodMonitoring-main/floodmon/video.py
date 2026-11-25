@@ -219,7 +219,10 @@ class VideoSource:
         self._stop.set()
         with self._cond:
             self._cond.notify_all()
-        if not self.is_live and self.cap:
+        if self.is_live:
+            if self._thread is not threading.current_thread():
+                self._thread.join(timeout=10.0)
+        elif self.cap:
             self.cap.release()
 
 

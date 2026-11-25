@@ -132,7 +132,9 @@ class Monitor:
         if meas is not None:
             res = self.kalman.step(meas.raw_level_m, t, meas.motion_ratio, meas.reliable,
                                    meas.unreliable_reason, meas.trust,
-                                   support=meas.flood_coverage >= self.args.relock_support)
+                                   support=meas.flood_coverage >= self.args.relock_support,
+                                   direct_measurement=(self.source_kind == "dahua" and
+                                                       meas.method == "flood_roi"))
             status = self.tracker.update(res.level_m) if res.valid else self.tracker.status
             self.det.note_result(t, meas, res.level_m, res.anomaly)
             self.last_level = res.level_m

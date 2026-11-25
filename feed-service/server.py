@@ -2,11 +2,11 @@
 """
 FloodSight feed service - the OpenCV flood monitoring program behind the dashboard's video feeds.
 
-Plays each video in feeds.json in a loop, runs the floodmon pipeline from
-OpenCV-FloodMonitoring-main on every frame, streams the clean and the annotated
-video (MJPEG), accepts ROI / marker changes from the Camera Config page,
-writes every reading to MongoDB and saves measurement captures (snapshot locally,
-metrics in MongoDB; see metrics_capture.py).
+Runs the floodmon pipeline from OpenCV-FloodMonitoring-main on every frame,
+streams the clean and annotated video (MJPEG), accepts ROI / marker changes from
+the Camera Config page, writes readings to MongoDB and saves measurement captures
+(snapshot locally, metrics in MongoDB; see metrics_capture.py). Demo clips are
+configured in feeds.json; saved Dahua IP cameras are discovered from MongoDB.
 
     npm run feeds                                   (from the project root)
     .venv\\Scripts\\python.exe feed-service/server.py [--port 8765] [--no-db] [--fast]
@@ -27,12 +27,14 @@ Endpoints (local only; the dashboard proxies them as /api/feeds/...):
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import logging
 import os
 import re
 import signal
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -46,6 +48,7 @@ from metrics_capture import CAPTURE_INTERVAL_S, MetricsRecorder  # noqa: E402
 from mongo_sink import MongoSink  # noqa: E402
 from worker import ACTIONS, FeedConfig, FeedWorker, SetupValidationError, validate_setup_patch  # noqa: E402
 from virtual_flood_marker import FULL_DEPTH_DEFAULT_M  # noqa: E402
+from floodmon.video import dahua_rtsp_url  # noqa: E402
 
 LOG = logging.getLogger("feed-service")
 MAX_BODY_BYTES = 1_000_000
@@ -83,12 +86,16 @@ def load_feeds(path: str) -> list[FeedConfig]:
     for item in items:
         coords = item.get("coordinates") or {}
         video = item["video"]
+        source_kind = item.get("source_kind", "file")
+        if source_kind not in ("file", "dahua"):
+            raise ValueError(f"{path}: unsupported source_kind for {item.get('id')}: {source_kind}")
         setup_dir = item.get("setup_dir") or os.path.join("setups", item["id"])
         feeds.append(FeedConfig(
             id=item["id"],
             location=item.get("location") or item["id"],
             video=video if os.path.isabs(video) else os.path.join(base, video),
             setup_dir=setup_dir if os.path.isabs(setup_dir) else os.path.join(base, setup_dir),
+            source_kind=source_kind,
             lat=coords.get("lat"),
             lng=coords.get("lng"),
             max_width=int(item.get("max_width", 960)),
@@ -108,11 +115,174 @@ class FeedService:
         self.workers = workers
         self.sink = sink
         self.recorder = recorder
+        self._lock = threading.RLock()
+
+    def get_worker(self, feed_id: str) -> FeedWorker | None:
+        with self._lock:
+            return self.workers.get(feed_id)
+
+    def worker_list(self) -> list[FeedWorker]:
+        with self._lock:
+            return list(self.workers.values())
+
+    def install_worker(self, worker: FeedWorker, replace: bool = False) -> bool:
+        old = self.get_worker(worker.cfg.id)
+        if old is not None and not replace:
+            return False
+        if old is not None:
+            old.stop()
+            old.join(timeout=10.0)
+            if old.is_alive():
+                LOG.error("[%s] previous feed worker did not stop; keeping the current worker",
+                          worker.cfg.id)
+                return False
+        with self._lock:
+            if self.workers.get(worker.cfg.id) is not old:
+                return False
+            self.workers[worker.cfg.id] = worker
+        worker.start()
+        return True
+
+    def remove_worker(self, feed_id: str) -> bool:
+        old = self.get_worker(feed_id)
+        if old is None:
+            return True
+        old.stop()
+        old.join(timeout=10.0)
+        if old.is_alive():
+            LOG.error("[%s] feed worker did not stop; keeping it registered", feed_id)
+            return False
+        with self._lock:
+            if self.workers.get(feed_id) is old:
+                del self.workers[feed_id]
+        return True
+
+    def stop_workers(self):
+        workers = self.worker_list()
+        for worker in workers:
+            worker.stop()
+        for worker in workers:
+            worker.join(timeout=10.0)
 
     def db_status(self) -> dict:
         status = self.sink.describe() if self.sink is not None else {"status": "disabled"}
         status["metrics"] = self.recorder.describe() if self.recorder is not None else {"status": "disabled"}
         return status
+
+
+class CameraFeedDiscovery(threading.Thread):
+    """Adds saved CCTV cameras with an IP address to the live OpenCV feed workers."""
+
+    def __init__(self, service: FeedService, uri: str, db_name: str, collection_name: str):
+        super().__init__(daemon=True, name="camera-feed-discovery")
+        self.service = service
+        self.uri = uri
+        self.db_name = db_name
+        self.collection_name = collection_name
+        self._stop_event = threading.Event()
+        self._fingerprints: dict[str, str] = {}
+
+    def stop(self):
+        self._stop_event.set()
+
+    @staticmethod
+    def _coordinates(doc: dict) -> tuple[float | None, float | None]:
+        location = doc.get("location")
+        if isinstance(location, dict) and location.get("type") == "Point":
+            coordinates = location.get("coordinates") or []
+            if len(coordinates) == 2:
+                try:
+                    return float(coordinates[1]), float(coordinates[0])
+                except (TypeError, ValueError):
+                    pass
+        return None, None
+
+    @staticmethod
+    def _location(doc: dict, camera_id: str) -> str:
+        label = doc.get("location_label")
+        if isinstance(label, str) and label.strip():
+            return label.strip()
+        return f"CCTV {camera_id[-6:]}"
+
+    def _config(self, doc: dict) -> FeedConfig | None:
+        stream = doc.get("stream_config") or {}
+        ip = str(stream.get("ipAddress") or "").strip()
+        if not ip:
+            return None
+
+        camera_document_id = doc.get("_id")
+        camera_id = str(camera_document_id)
+        feed_id = self._feed_id(camera_id)
+        try:
+            port = int(stream.get("rtspPort") or 554)
+            channel = int(stream.get("rtspChannel") or 1)
+            subtype = int(stream.get("rtspSubtype") or 0)
+            if not 1 <= port <= 65535 or channel < 1 or subtype not in (0, 1):
+                raise ValueError("invalid RTSP port, channel, or subtype")
+            source = dahua_rtsp_url(ip, str(stream.get("username") or "admin"),
+                                    str(stream.get("password") or ""), port, channel, subtype)
+        except (TypeError, ValueError) as e:
+            LOG.warning("[%s] cannot configure RTSP source: %s", feed_id, e)
+            return None
+
+        lat, lng = self._coordinates(doc)
+        return FeedConfig(
+            id=feed_id,
+            location=self._location(doc, camera_id),
+            video=source,
+            setup_dir=os.path.join(SERVICE_DIR, "setups", feed_id),
+            source_kind="dahua",
+            camera_document_id=camera_document_id,
+            lat=lat,
+            lng=lng,
+        )
+
+    @staticmethod
+    def _feed_id(camera_id: str) -> str:
+        return f"cctv-{re.sub(r'[^A-Za-z0-9_-]', '-', camera_id)}"
+
+    def run(self):
+        from pymongo import MongoClient
+
+        client = MongoClient(self.uri, serverSelectionTimeoutMS=8000, appname="floodsight-feed-discovery")
+        collection = client[self.db_name][self.collection_name]
+        try:
+            while not self._stop_event.is_set():
+                try:
+                    seen = set()
+                    for doc in collection.find({}):
+                        camera_id = str(doc.get("_id") or "")
+                        if not camera_id:
+                            continue
+                        feed_id = self._feed_id(camera_id)
+                        stream = doc.get("stream_config") or {}
+                        if not str(stream.get("ipAddress") or "").strip():
+                            continue
+                        seen.add(feed_id)
+                        config = self._config(doc)
+                        if config is None:
+                            if self.service.remove_worker(feed_id):
+                                self._fingerprints.pop(feed_id, None)
+                            continue
+                        fingerprint = hashlib.sha256(
+                            f"{config.video}|{config.location}|{config.lat}|{config.lng}".encode()
+                        ).hexdigest()
+                        if self._fingerprints.get(config.id) == fingerprint:
+                            continue
+                        worker = FeedWorker(config, self.service.sink, recorder=self.service.recorder)
+                        replaced = self._fingerprints.get(config.id) is not None
+                        if self.service.install_worker(worker, replace=replaced):
+                            self._fingerprints[config.id] = fingerprint
+                            LOG.info("[%s] %s CCTV feed discovered",
+                                     config.id, "updated" if replaced else "new")
+                    for feed_id in set(self._fingerprints) - seen:
+                        if self.service.remove_worker(feed_id):
+                            self._fingerprints.pop(feed_id, None)
+                except Exception as e:
+                    LOG.warning("Could not discover CCTV feeds (%s)", str(e).split("\n")[0][:200])
+                self._stop_event.wait(5.0)
+        finally:
+            client.close()
 
 
 def make_handler(service: FeedService):
@@ -150,7 +320,7 @@ def make_handler(service: FeedService):
                 return None, None, None, url
             worker = None
             if m.group("id"):
-                worker = service.workers.get(m.group("id"))
+                worker = service.get_worker(m.group("id"))
             return m, worker, m.group("sub"), url
 
         def _overlay(self, url) -> bool:
@@ -163,7 +333,7 @@ def make_handler(service: FeedService):
             if m is None:
                 return self._error(404, "Not found")
             if not m.group("id"):
-                return self._json(200, {"feeds": [w.snapshot() for w in service.workers.values()],
+                return self._json(200, {"feeds": [w.snapshot() for w in service.worker_list()],
                                         "db": service.db_status()})
             if worker is None:
                 return self._error(404, f"Unknown feed: {m.group('id')}")
@@ -200,8 +370,10 @@ def make_handler(service: FeedService):
             self.end_headers()
             seq = -1
             try:
-                while not getattr(self.server, "stopping", False):
+                while not getattr(self.server, "stopping", False) and worker.state != "stopped":
                     jpeg, seq = worker.wait_jpeg(overlay, seq, timeout=5.0)
+                    if worker.state == "stopped":
+                        break
                     if not jpeg:
                         continue
                     self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
@@ -241,7 +413,8 @@ def make_handler(service: FeedService):
             action = body.get("action") if isinstance(body, dict) else None
             if action not in ACTIONS:
                 return self._error(400, f"action must be one of: {', '.join(ACTIONS)}")
-            result = worker.submit(action)
+            data = {k: v for k, v in body.items() if k != "action"} if isinstance(body, dict) else {}
+            result = worker.submit(action, data)
             # a refused capture (road wet, motion) is a normal answer, not a server error
             return self._json(200 if result.get("ok") or result.get("needs_confirm") else 409, result)
 
@@ -293,18 +466,29 @@ def main(argv=None):
                  os.path.relpath(recorder.captures_dir, PROJECT_DIR))
     workers = {f.id: FeedWorker(f, sink, realtime=not args.fast, recorder=recorder,
                                 capture_interval_s=args.capture_interval) for f in feeds}
+    service = FeedService(workers, sink, recorder)
 
     # bind before the feeds start, so a second copy of the service fails right away
     try:
-        httpd = ExclusiveHTTPServer((args.host, args.port), make_handler(FeedService(workers, sink, recorder)))
+        httpd = ExclusiveHTTPServer((args.host, args.port), make_handler(service))
     except OSError as e:
         LOG.error("Cannot use port %d (%s). Another feed service is probably still running - "
                   "stop it first (Ctrl+C in its terminal, or Task Manager > python.exe).", args.port, e)
         if recorder is not None:
             recorder.stop()
         sys.exit(1)
-    for w in workers.values():
+    for w in service.worker_list():
         w.start()
+    discovery = None
+    mongo_uri = None if args.no_db else os.environ.get("MONGODB_URI")
+    if mongo_uri:
+        discovery = CameraFeedDiscovery(
+            service,
+            mongo_uri,
+            os.environ.get("MONGODB_DB") or "floodsight",
+            os.environ.get("MONGODB_COLLECTION") or "cameras",
+        )
+        discovery.start()
     httpd.daemon_threads = True
     httpd.stopping = False
     LOG.info("Feed service on http://%s:%d/feeds (%s)", args.host, args.port,
@@ -319,8 +503,10 @@ def main(argv=None):
         LOG.info("Stopping ...")
     finally:
         httpd.stopping = True
-        for w in workers.values():
-            w.stop()
+        if discovery is not None:
+            discovery.stop()
+            discovery.join(timeout=10.0)
+        service.stop_workers()
         if sink is not None:
             sink.stop()
         if recorder is not None:

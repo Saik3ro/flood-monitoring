@@ -2,7 +2,7 @@
 
 The OpenCV flood monitoring program running behind the dashboard's video feeds.
 
-It plays the recorded CDRRMO clips in a loop, one per location, and runs the `floodmon` pipeline from `OpenCV-FloodMonitoring-main/` on every frame. That pipeline is used unchanged, so the measurements match the stand-alone program.
+It runs the `floodmon` pipeline from `OpenCV-FloodMonitoring-main/` on every frame. The Masterson's and Kauswagan demo feeds loop their local CDRRMO clips; CCTV cameras saved in MongoDB are discovered automatically and processed from their Dahua RTSP stream.
 
 The service does three things for the dashboard:
 
@@ -14,6 +14,8 @@ The service does three things for the dashboard:
 |---|---|---|
 | `mastersons` | Masterson's Avenue | `videos/mastersons.mp4` |
 | `kauswagan` | Kauswagan Highway | `videos/kauswagan.mp4` |
+
+Other cameras with an IP address in `stream_config` are added automatically. The service builds a Dahua RTSP URL using the configured IP, username and password, with port 554, channel 1 and main stream (subtype 0) as defaults. The feed service checks MongoDB every 5 seconds for added or changed cameras.
 
 The feeds are defined in `feeds.json`. Each feed has these fields:
 
@@ -37,7 +39,7 @@ npm run feeds        # this service, http://127.0.0.1:8765
 npm run dev          # the dashboard
 ```
 
-The service reads `MONGODB_URI`, `MONGODB_DB`, `MONGODB_COLLECTION` and `MONGODB_READINGS_COLLECTION` from the project's `.env`.
+The service reads `MONGODB_URI`, `MONGODB_DB`, `MONGODB_COLLECTION` and `MONGODB_READINGS_COLLECTION` from the project's `.env`. MongoDB must be enabled for automatic discovery of newly added CCTV cameras.
 
 The dashboard reaches the service through `/api/feeds/*`, using `FEED_SERVICE_URL`. The default is `http://127.0.0.1:8765`.
 
@@ -51,11 +53,13 @@ Options:
 | `--capture-interval S` | seconds of video between periodic captures (default 10); events are always captured |
 | `--no-captures` | no snapshot / metrics captures |
 
-If a video file is missing, the feed shows "Video not found" and the service retries every 10 s. The other feed keeps running.
+If a demo video file is missing, the feed shows "Video not found" and the service retries every 10 s. The other feed keeps running. An unreachable RTSP camera is retried and reports an error in the feed status until it reconnects.
 
 ## First-time setup of a feed (admin)
 
 Open **Camera Config** and choose the feed. The editor shows the live video. Then:
+
+For a new Dahua CCTV, add a camera with its IP address and credentials in **Camera Config**. RTSP uses port 554, channel 1 and subtype 0 by default; the service discovers it within 5 seconds. The selected camera shows the live RTSP feed with OpenCV controls. Configure the flood ROI, marker ROI and dry reference directly on that live feed; there is no separate snapshot preview. The demo feeds show connection fields as disabled placeholders because their sources are local videos.
 
 1. Drag the corners of the **flood ROI** (cyan) over the road. Use **+ Point** and **− Point** to change the polygon.
 2. Drag the 4 corners of the **marker ROI** (magenta) onto the marker. The bottom edge is the road (0 m) and the top edge is the reference height.
@@ -80,19 +84,19 @@ Both demo clips come already set up: the marker ROI is fitted to the composited 
 
 ## Virtual marker measured from the flood ROI, and the road condition
 
-The code is in `virtual_flood_marker.py`. floodmon itself is not changed.
+The code is in `virtual_flood_marker.py`. The `Monitor` pipeline and Kalman filter are unchanged.
 
-floodmon's own virtual marker reads the water line inside the marker ROI by comparing it with a dry reference. The demo clips cut from the dry daytime scene to other footage (a wet road at night or in rain, then the flood). After a cut nothing behind the marker matches any reference, so that comparison read the whole marker as water. In the feed service, once the marker is **virtual**, the level comes from the flood ROI instead, and the background inside the marker ROI is not used:
+floodmon's own virtual marker reads the water line inside the marker ROI by comparing it with a dry reference. The demo clips cut from the dry daytime scene to other footage (a wet road at night or in rain, then the flood). After a cut nothing behind the marker matches any reference, so that comparison read the whole marker as water. In the feed service, a virtual marker uses the flood ROI for level. A live Dahua feed also switches to the flood ROI when an accepted dry-reference capture starts the blue-blanket test; the marker ROI still supplies moving-object obstruction signals to Kalman:
 
-1. **Flood water**: pixels of the flood ROI that no longer match the dry reference, AND have flood-water colour (Lab: muddy brown, hue 15-70°, chroma ≥ 3.5; or olive / dark green, hue 70-170°, chroma ≥ 3.5 by day and ≥ 7 at night), AND are not glare, black or a moving object, AND form connected areas of at least 2 % of the ROI. At night a weak yellow cast is lamp light on a wet road, not water, which is why olive needs the higher chroma then.
-2. **Water share**: the upper quartile of the last 15 s. Traffic, ripples and glare make the per-frame share jump, and a vehicle or glare can only hide water, never add it.
+1. **Flood water**: pixels of the flood ROI that no longer match the dry reference, are visible (not glare, black or a moving object), and form connected areas of at least 2 % of the ROI. Demo clips additionally require flood-water colour (Lab: muddy brown, hue 15-70°, chroma ≥ 3.5; or olive / dark green, hue 70-170°, chroma ≥ 3.5 by day and ≥ 7 at night). Live Dahua feeds used for the blanket test require changed, light-blue pixels (OpenCV HSV H 95-112, S ≥ 55, V ≥ 150; tuned from the supplied blanket image, median HSV 104/90/219); other changed floor or room pixels are not flood water. A light-blue surface already present in the dry reference is not counted as new flood.
+2. **Water share**: demo clips use the upper quartile of the last 15 s. Live Dahua feeds use the median of the last 1 s and a 0.5 s condition confirmation, reducing lag on both rising and receding water.
 3. **Road condition**:
-   - FLOODED: the water share is ≥ 35 %. It stays FLOODED until the share drops below 15 %.
+   - FLOODED: demo clips require ≥ 35 % water share and stay FLOODED until below 15 %. Live Dahua feeds use the configured `flood_min_coverage` (10 % by default) and leave FLOODED below half that threshold.
    - WET: not flooded, but the road no longer matches its dry reference (≥ 5 %, back to dry below 3 %).
    - DRY: otherwise.
 
-   A change must hold for 1 s.
-4. **Depth** = water share x the feed's `flood_full_depth_m`, and 0 m unless the road is FLOODED. A road is completely covered long before the water is deep: once the water reaches the curb or shoulder, the whole flood ROI is under water at a depth of only that relief, about 0.15-0.20 m. So the water's extent tells how far it has climbed the ROI's relief, not how far up a 1 m marker. (The first version multiplied by the marker's 1.0 m and read 0.3-0.9 m for ankle-deep water.) Water deeper than the full-cover depth cannot be read from the extent alone, so the reading stops there. The remembered marker shows the depth on its scale and colours. Entering or leaving FLOODED restarts the Kalman filter, because the step from the classified 0 m is not a spike.
+   Demo condition changes must hold for 1 s; live Dahua condition changes must hold for 0.5 s.
+4. **Depth** = water share x `flood_full_depth_m` for demo clips, and 0 m unless the road is FLOODED. In a live Dahua blanket test the marker stays in view: if blue blanket pixels are visible in the marker ROI, the blanket's top edge is converted to metres with the marker's homography (`RECT_PPM` rows per metre), so a blanket reaching 0.20 m on the ruler reads 0.20 m even when its flood-ROI area share is 31 %. If the marker is not visible, the coverage-to-marker calibration recorded on the Camera Config page is used (next section). Only when neither is available does the feed fall back to a monotonic piecewise scale where 26 % coverage maps to the 0.30 m yellow boundary and coverage reaches `ref_height_m` at 100 %. Live Dahua flood-ROI measurements are temporally smoothed and passed through directly rather than waiting for the marker Kalman filter's long relock window; marker obstruction is still reported.
 
 On the demo clips the road condition follows the cuts 2-7 s late. That delay comes from the 15 s window and the 1 s confirmation.
 
@@ -105,6 +109,19 @@ These match the depth seen in the footage. At Masterson's, lane markings show th
 
 In physical-marker mode the marker reading stays floodmon's, and only the road condition is added. floodmon's own dry / wet bookkeeping (automatic references, daylight adaptation, the dry-reference and conversion checks) still sees how much of the road changed. A wet road is therefore never treated as dry.
 
+## Calibrating the blue blanket to the physical marker (live Dahua feeds)
+
+The physical marker stays in view during this test: its green / yellow / red bands are the scale, and the blue blanket is the simulated flood. When blue pixels are visible in the marker ROI, the blanket's edge is measured directly on that 0–1 m scale. Coverage of a perspective road is not linear in depth, so if the marker is ever hidden the service can also learn the coverage-to-depth relationship for the installed camera instead of guessing it.
+
+On the Camera Config page, in the **Blue blanket depth test** panel:
+
+1. Fit the flood ROI to the road and the marker ROI to the physical marker, and capture a dry reference as usual. Press **Remember physical marker** so the panel can show the marker's real band edges.
+2. Switch the test on. The flood ROI detects the blue sheet (`level_source: flood_roi`); the marker ROI reads the blanket's leading edge directly and still feeds obstruction detection to Kalman.
+3. Lay the blanket so its leading edge reaches a known marker height (use the preset buttons: green→yellow 0.30 m, yellow→red 0.50 m, top 1.00 m). Wait for the coverage reading to settle, then press **Record marker height**.
+4. Repeat at two or more heights. A monotonic curve (isotonic fit + linear interpolation, anchored at 0 m / 0 % coverage) converts coverage to depth on the marker's 0–1 m scale. Record the same height again to replace a point; **Clear calibration** starts over.
+
+The curve is saved in `setups/<id>/blanket_calibration.json` with the flood ROI, reference height and frame size it was learned for. Moving the flood ROI or changing the reference height clears the points automatically. The direct marker-edge reading takes priority; the coverage curve is its fallback, and the old piecewise mapping is the last resort. The status still follows the remembered marker band reached by the measured depth (GREEN = SAFE, YELLOW = ALERT, RED = DANGER).
+
 The reading gets these extra fields:
 
 | Field | Meaning |
@@ -113,6 +130,8 @@ The reading gets these extra fields:
 | `level_source` | `flood_roi` or `marker` |
 | `flood_water_pct` | the smoothed flood-water share, before the FLOODED gate |
 | `road_change_pct` | share of the flood ROI that no longer matches the dry reference |
+| `blanket_calibrated` | true once two or more marker heights have been recorded |
+| `blanket_marker_level_m` | depth read from the blanket edge on the visible marker (`null` when not visible) |
 
 `classification_accuracy` compares level / marker reference height with coverage (cameraTest.py's formula). With the flood-ROI depth, level / 1.0 m is about 0.2 x coverage, so CA comes out low (about 0.2-0.6) in the flooded sequences even when the depth is right. The formula assumes the level scales with the marker height.
 
@@ -190,7 +209,8 @@ While a feed is calibrated and measuring, a capture is taken on every event (sta
 
 - `camera_id` (`feed-<id>`), `feed_id`, `location_label`, `capture_id`, `timestamp`, `trigger` (`event` / `interval`), `event`
 - `water_level_m`, `raw_level_m`, `status` (NORMAL / ALERT / DANGER), `rate_m_per_min`, `above_range`
-- `flood_detected`, `flood_coverage_pct`, `confidence`, `data_valid`, `anomaly_reason`, `resolution_cm_per_px`, `image_quality`, `marker_mode`, `fps`
+- `flood_detected`, `flood_coverage_pct`, `flood_water_pct`, `road_change_pct`, `confidence`, `data_valid`, `anomaly_reason`, `resolution_cm_per_px`, `image_quality`, `marker_mode`, `fps`
+- `obstruction_at_marker`, `motion_ratio`
 - `pixel_detection_accuracy`, `classification_accuracy` and `accuracy_inputs`
 - `latency`:
 
@@ -228,7 +248,7 @@ If MongoDB is unreachable, or the service runs with `--no-db`, captures are stil
 | `GET /feeds/<id>/frame.jpg?overlay=0\|1` | one frame |
 | `GET /feeds/<id>/setup` | ROIs, reference height, marker mode, references |
 | `PUT /feeds/<id>/setup` | `{flood_roi?, marker_roi?, ref_height_m?}`; invalid values give a 400 response with `problems` |
-| `POST /feeds/<id>/actions` | `{action}`, one of `capture_reference`, `virtual_marker`, `virtual_unlock`, `save`, `restart`, `pause`, `resume` |
+| `POST /feeds/<id>/actions` | `{action, ...}`; `action` is one of `capture_reference`, `virtual_marker`, `virtual_unlock`, `remember_marker`, `save`, `restart`, `pause`, `resume`, `blanket_test` (`{enabled}`), `blanket_calibrate` (`{level_m}`), `blanket_calibration_clear` |
 
 ## Tests
 

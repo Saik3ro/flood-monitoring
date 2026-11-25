@@ -1,12 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Save, Search, ShieldAlert, Video } from "lucide-react";
 import { FeedSetupEditor } from "@/components/floodsight/FeedSetupEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { store, useStore } from "@/lib/floodsight/store";
+import { mapFeedListing, mergeCameras, type FeedListing } from "@/lib/floodsight/useLiveCameras";
 import { useAuth } from "@/context/AuthContext.jsx";
-import type { Camera, FloodStatus, RoiPoint } from "@/lib/floodsight/types";
+import type { Camera, FloodStatus } from "@/lib/floodsight/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -49,43 +50,12 @@ const blankCamera: Camera = {
   hsvThresholds: { h_min: 0, h_max: 30, s_min: 50, s_max: 255, v_min: 40, v_max: 255 },
   streamConfig: {
     ipAddress: "",
-    port: 80,
-    snapshotPath: "/cgi-bin/snapshot.cgi?channel=1&subtype=0",
+    rtspPort: 554,
+    rtspChannel: 1,
+    rtspSubtype: 0,
+    username: "admin",
   },
 };
-
-function getRoiVertices(roi: Camera["roiConfig"]): RoiPoint[] {
-  if (roi.vertices?.length === 4) return [...roi.vertices];
-  return [
-    { x: roi.x, y: roi.y },
-    { x: roi.x + roi.width, y: roi.y },
-    { x: roi.x + roi.width, y: roi.y + roi.height },
-    { x: roi.x, y: roi.y + roi.height },
-  ];
-}
-
-function roiFromVertices(
-  vertices: RoiPoint[],
-  imageWidth: number,
-  imageHeight: number,
-): Camera["roiConfig"] {
-  const boundedVertices = vertices.map((point) => ({
-    x: Math.min(Math.max(Math.round(point.x), 0), imageWidth),
-    y: Math.min(Math.max(Math.round(point.y), 0), imageHeight),
-  }));
-  const xValues = boundedVertices.map((point) => point.x);
-  const yValues = boundedVertices.map((point) => point.y);
-  const x = Math.min(...xValues);
-  const y = Math.min(...yValues);
-
-  return {
-    x,
-    y,
-    width: Math.max(...xValues) - x,
-    height: Math.max(...yValues) - y,
-    vertices: boundedVertices,
-  };
-}
 
 function ConfigPage() {
   const { isAdmin } = useAuth();
@@ -93,6 +63,7 @@ function ConfigPage() {
   const navigate = useNavigate();
   const [activeId, setActiveId] = useState(cameras[0]?.id ?? "draft-camera");
   const [filter, setFilter] = useState("");
+  const [feedServiceError, setFeedServiceError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isAdmin === false) {
@@ -103,27 +74,41 @@ function ConfigPage() {
     let isMounted = true;
 
     async function refreshCameras() {
-      try {
-        const response = await fetch("/api/cameras");
-        if (!response.ok) {
-          throw new Error(`API returned ${response.status}`);
-        }
+      const cameraRequest = fetch("/api/cameras").then(async (response) => {
+        if (!response.ok) throw new Error(`Camera API returned ${response.status}`);
+        return (await response.json()) as Camera[];
+      });
+      const feedRequest = fetch("/api/feeds").then(async (response) => {
+        if (!response.ok) throw new Error(`Feed API returned ${response.status}`);
+        const data = (await response.json()) as { feeds?: FeedListing[] };
+        if (!Array.isArray(data.feeds)) throw new Error("Feed API returned an invalid feed list");
+        return data.feeds.map(mapFeedListing);
+      });
+      const [cameraResult, feedResult] = await Promise.allSettled([cameraRequest, feedRequest]);
+      if (!isMounted) return;
 
-        const data = await response.json();
-        if (!isMounted) return;
+      const liveFeeds = feedResult.status === "fulfilled" ? feedResult.value : [];
+      setFeedServiceError(
+        feedResult.status === "rejected"
+          ? feedResult.reason instanceof Error
+            ? feedResult.reason.message
+            : String(feedResult.reason)
+          : null,
+      );
+      if (cameraResult.status === "rejected") return;
 
-        store.syncCameras(data);
-        if (data.length > 0 && !data.some((camera: Camera) => camera.id === activeId)) {
-          setActiveId(data[0].id);
-        }
-      } catch {
-        // Keep the current local state if the backend is temporarily unavailable.
+      const mergedCameras = mergeCameras(cameraResult.value, liveFeeds);
+      store.syncCameras(mergedCameras);
+      if (mergedCameras.length > 0 && !mergedCameras.some((camera) => camera.id === activeId)) {
+        setActiveId(mergedCameras[0].id);
       }
     }
 
     refreshCameras();
+    const refreshInterval = setInterval(refreshCameras, 5000);
     return () => {
       isMounted = false;
+      clearInterval(refreshInterval);
     };
   }, [isAdmin, activeId, navigate]);
 
@@ -153,6 +138,15 @@ function ConfigPage() {
           Tune the Region of Interest for Water-Marker Detection.
         </p>
       </header>
+      {feedServiceError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
+          OpenCV feed service is unavailable ({feedServiceError}). Start it with{" "}
+          <code>npm run feeds</code>.
+        </div>
+      ) : null}
 
       <div className="space-y-3 rounded-2xl border border-border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -211,7 +205,14 @@ function ConfigPage() {
         ) : null}
       </div>
 
-      {active.feed ? (
+      {active.feed?.sourceKind === "dahua" ? (
+        <CameraEditor
+          key={active.id}
+          camera={active}
+          feed={active.feed}
+          onCreated={(created) => setActiveId(created.id)}
+        />
+      ) : active.feed ? (
         <FeedCameraEditor key={active.id} camera={active} />
       ) : (
         <CameraEditor
@@ -226,274 +227,19 @@ function ConfigPage() {
 
 function CameraEditor({
   camera,
+  feed,
   onCreated,
 }: {
   camera: Camera;
+  feed?: NonNullable<Camera["feed"]>;
   onCreated?: (camera: Camera) => void;
 }) {
   const [draft, setDraft] = useState<Camera>(camera);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(camera.snapshotUrl || null);
-  const [isFetchingSnapshot, setIsFetchingSnapshot] = useState(false);
-  const [isEvaluating, setIsEvaluating] = useState(false);
-  const [pendingRoi, setPendingRoi] = useState<Camera["roiConfig"] | null>(null);
-  const [previewRect, setPreviewRect] = useState<{
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  } | null>(null);
-  const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
-  const [draggingVertex, setDraggingVertex] = useState<number | null>(null);
-  const [imageAspectRatio, setImageAspectRatio] = useState<number | null>(null);
-  const imageRef = useRef<HTMLImageElement | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    setDraft(camera);
-    setPendingRoi(null);
-    setPreviewRect(null);
-    setDragStart(null);
-    setDraggingVertex(null);
-    setImageAspectRatio(null);
-
-    setPreviewUrl((current) => {
-      if (current && current.startsWith("blob:")) {
-        URL.revokeObjectURL(current);
-      }
-      return camera.snapshotUrl || null;
-    });
-  }, [camera]);
-
-  function clamp(value: number, min: number, max: number) {
-    return Math.min(Math.max(value, min), max);
-  }
-
-  function getRenderBounds() {
-    const image = imageRef.current;
-    if (!image) return null;
-    const rect = image.getBoundingClientRect();
-    if (!image.naturalWidth || !image.naturalHeight) return null;
-    return {
-      left: rect.left,
-      top: rect.top,
-      width: rect.width,
-      height: rect.height,
-      naturalWidth: image.naturalWidth,
-      naturalHeight: image.naturalHeight,
-    };
-  }
-
-  function pointInPercents(clientX: number, clientY: number) {
-    const bounds = getRenderBounds();
-    if (!bounds) return null;
-    return {
-      x: clamp((clientX - bounds.left) / bounds.width, 0, 1),
-      y: clamp((clientY - bounds.top) / bounds.height, 0, 1),
-    };
-  }
-
-  function renderRectFromPoints(a: { x: number; y: number }, b: { x: number; y: number }) {
-    const x = Math.min(a.x, b.x);
-    const y = Math.min(a.y, b.y);
-    return {
-      x,
-      y,
-      width: Math.max(0, Math.max(a.x, b.x) - x),
-      height: Math.max(0, Math.max(a.y, b.y) - y),
-    };
-  }
-
-  function styleFromPreviewRect(
-    rect: { x: number; y: number; width: number; height: number } | null,
-  ) {
-    if (!rect) return undefined;
-    return {
-      left: `${rect.x * 100}%`,
-      top: `${rect.y * 100}%`,
-      width: `${rect.width * 100}%`,
-      height: `${rect.height * 100}%`,
-    } as React.CSSProperties;
-  }
-
-  function naturalizeRect(rect: { x: number; y: number; width: number; height: number }) {
-    const bounds = getRenderBounds();
-    if (!bounds) return null;
-    const x = Math.round(rect.x * bounds.naturalWidth);
-    const y = Math.round(rect.y * bounds.naturalHeight);
-    const right = Math.round((rect.x + rect.width) * bounds.naturalWidth);
-    const bottom = Math.round((rect.y + rect.height) * bounds.naturalHeight);
-    return roiFromVertices(
-      [
-        { x, y },
-        { x: right, y },
-        { x: right, y: bottom },
-        { x, y: bottom },
-      ],
-      bounds.naturalWidth,
-      bounds.naturalHeight,
-    );
-  }
-
-  useEffect(() => {
-    return () => {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-      }
-    };
-  }, [previewUrl]);
-
-  function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    const point = pointInPercents(event.clientX, event.clientY);
-    if (!point) return;
-
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setDragStart(point);
-    setPreviewRect({ x: point.x, y: point.y, width: 0, height: 0 });
-    setPendingRoi(null);
-  }
-
-  function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
-    if (draggingVertex !== null) {
-      const point = pointInPercents(event.clientX, event.clientY);
-      const bounds = getRenderBounds();
-      if (!point || !bounds) return;
-      const vertices = getRoiVertices(pendingRoi ?? draft.roiConfig);
-      vertices[draggingVertex] = {
-        x: Math.round(point.x * bounds.naturalWidth),
-        y: Math.round(point.y * bounds.naturalHeight),
-      };
-      setPendingRoi(roiFromVertices(vertices, bounds.naturalWidth, bounds.naturalHeight));
-      return;
-    }
-    if (!dragStart) return;
-    const point = pointInPercents(event.clientX, event.clientY);
-    if (!point) return;
-    setPreviewRect(renderRectFromPoints(dragStart, point));
-  }
-
-  function finishDrag() {
-    if (draggingVertex !== null) {
-      setDraggingVertex(null);
-      return;
-    }
-    if (!previewRect) {
-      setDragStart(null);
-      return;
-    }
-
-    const candidate = naturalizeRect(previewRect);
-    setDragStart(null);
-    setPreviewRect(null);
-
-    if (!candidate || candidate.width === 0 || candidate.height === 0) {
-      return;
-    }
-
-    setPendingRoi(candidate);
-  }
-
-  function handlePointerUp() {
-    finishDrag();
-  }
-
-  function handlePointerCancel() {
-    setDragStart(null);
-    setPreviewRect(null);
-    setDraggingVertex(null);
-  }
-
-  function beginVertexDrag(event: React.PointerEvent<HTMLButtonElement>, index: number) {
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setPendingRoi(pendingRoi ?? draft.roiConfig);
-    setPreviewRect(null);
-    setDragStart(null);
-    setDraggingVertex(index);
-  }
-
-  function confirmPendingRoi() {
-    if (!pendingRoi) return;
-    setDraft({ ...draft, roiConfig: pendingRoi });
-    setPendingRoi(null);
-  }
-
-  async function fetchSnapshot() {
-    if (!draft.streamConfig?.ipAddress) {
-      toast.error("Enter a camera IP address before fetching a snapshot.");
-      return;
-    }
-
-    setIsFetchingSnapshot(true);
-    try {
-      const response = await fetch(`/api/cameras/${encodeURIComponent(camera.id)}/snapshot/test`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft.streamConfig),
-      });
-
-      if (!response.ok) {
-        const payload = await response.json();
-        throw new Error(payload?.error || `Snapshot test failed (${response.status})`);
-      }
-
-      const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-      }
-      setPreviewUrl(url);
-      toast.success("Snapshot fetched successfully.");
-    } catch (error) {
-      toast.error("Snapshot fetch failed", {
-        description: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      setIsFetchingSnapshot(false);
-    }
-  }
-
-  async function runEvaluation() {
-    if (!camera.id || camera.id === "draft-camera") {
-      toast.error("Save the camera first before running evaluation.");
-      return;
-    }
-
-    setIsEvaluating(true);
-    try {
-      const response = await fetch(`/api/cameras/${encodeURIComponent(camera.id)}/evaluate`, {
-        method: "POST",
-      });
-
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null);
-        throw new Error(payload?.error || `Evaluation failed (${response.status})`);
-      }
-
-      const result = await response.json();
-      const latestEvaluation = {
-        status: result.status,
-        water_level: result.water_level,
-        water_ratio: result.water_ratio,
-        pixel_detection_accuracy: result.pixel_detection_accuracy,
-        classification_accuracy: result.classification_accuracy,
-        processed_image_path: result.processed_image_path,
-        captured_at: result.timestamp,
-        source: "CameraTest_v0.4.2.py",
-      };
-
-      const nextDraft = { ...draft, last_evaluation: latestEvaluation };
-      setDraft(nextDraft);
-      store.updateCamera(camera.id, nextDraft);
-      toast.success("Evaluation completed", {
-        description: `${result.status} · water level ${result.water_level}`,
-      });
-    } catch (error) {
-      toast.error("Evaluation failed", {
-        description: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      setIsEvaluating(false);
-    }
-  }
+    setDraft((current) => (current.feed?.feedId === feed?.feedId ? current : { ...current, feed }));
+  }, [feed]);
 
   async function save() {
     if (camera.id === "draft-camera") {
@@ -501,33 +247,37 @@ function CameraEditor({
       return;
     }
 
-    store.updateCamera(camera.id, draft);
-
+    const cameraToSave = feed ? { ...draft, feed } : draft;
+    store.updateCamera(camera.id, cameraToSave);
+    setIsSaving(true);
     try {
       const response = await fetch(`/api/cameras/${encodeURIComponent(camera.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ camera: draft }),
+        body: JSON.stringify({ camera: cameraToSave }),
       });
 
       if (!response.ok) {
         throw new Error(`Server returned ${response.status}`);
       }
 
-      toast.success("Camera configuration saved", { description: draft.location });
+      toast.success("Camera configuration saved", { description: cameraToSave.location });
     } catch (error) {
       toast.error("Camera configuration could not be synced to MongoDB", {
         description: error instanceof Error ? error.message : String(error),
       });
+    } finally {
+      setIsSaving(false);
     }
   }
 
   async function saveAsNew() {
     try {
+      const cameraToCreate = feed ? { ...draft, feed: undefined } : draft;
       const response = await fetch(`/api/cameras`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ camera: draft }),
+        body: JSON.stringify({ camera: cameraToCreate }),
       });
 
       if (!response.ok) {
@@ -545,124 +295,29 @@ function CameraEditor({
     }
   }
 
-  const image = imageRef.current;
-  const visibleRoi = pendingRoi ?? draft.roiConfig;
-  const visibleVertices =
-    image?.naturalWidth && image.naturalHeight
-      ? getRoiVertices(visibleRoi).map((point) => ({
-          x: Math.min(Math.max(point.x, 0), image.naturalWidth),
-          y: Math.min(Math.max(point.y, 0), image.naturalHeight),
-        }))
-      : [];
-
   return (
     <div className="grid gap-6 lg:grid-cols-5">
-      <div className="lg:col-span-3 overflow-hidden rounded-2xl border border-border bg-card">
-        <div
-          className={
-            "relative w-full overflow-hidden bg-muted touch-none " +
-            (imageAspectRatio ? `pb-[calc(100%/${imageAspectRatio})]` : "aspect-video")
-          }
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerCancel}
-        >
-          {previewUrl || draft.snapshotUrl ? (
-            <img
-              ref={imageRef}
-              src={previewUrl ?? draft.snapshotUrl}
-              alt={draft.location}
-              className="h-full w-full object-contain"
-              draggable={false}
-              onLoad={(event) => {
-                const img = event.currentTarget;
-                if (img.naturalWidth && img.naturalHeight) {
-                  setImageAspectRatio(img.naturalWidth / img.naturalHeight);
-                }
-              }}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-muted text-center text-sm text-muted-foreground">
-              No snapshot yet. Enter the camera details and fetch a preview.
-            </div>
-          )}
-
-          {visibleVertices.length === 4 && image?.naturalWidth && image.naturalHeight ? (
-            <>
-              <svg
-                className="pointer-events-none absolute inset-0 h-full w-full"
-                viewBox={`0 0 ${image.naturalWidth} ${image.naturalHeight}`}
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                <polygon
-                  points={visibleVertices.map((point) => `${point.x},${point.y}`).join(" ")}
-                  fill={pendingRoi ? "rgba(226,232,240,0.12)" : "rgba(59,130,246,0.12)"}
-                  stroke={pendingRoi ? "rgb(226,232,240)" : "var(--primary)"}
-                  strokeWidth="3"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </svg>
-              {visibleVertices.map((point, index) => (
-                <button
-                  key={index}
-                  type="button"
-                  aria-label={`Move ROI vertex ${index + 1}`}
-                  title={`Drag to move ROI vertex ${index + 1}`}
-                  onPointerDown={(event) => beginVertexDrag(event, index)}
-                  className="absolute z-10 h-4 w-4 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white bg-primary shadow-md cursor-move"
-                  style={{
-                    left: `${(point.x / image.naturalWidth) * 100}%`,
-                    top: `${(point.y / image.naturalHeight) * 100}%`,
-                  }}
-                />
-              ))}
-            </>
-          ) : null}
-
-          {previewRect ? (
-            <div
-              className="pointer-events-none absolute border-2 border-dashed border-yellow-400/90 bg-yellow-400/10"
-              style={styleFromPreviewRect(previewRect)}
-            />
-          ) : null}
-        </div>
-
-        <div className="border-t border-border p-4 text-xs text-muted-foreground">
-          Snapshot from {new Date(camera.timestamp).toLocaleString()} — drag to create an ROI or
-          move a corner handle to reshape it, then confirm.
-        </div>
-
-        {pendingRoi ? (
-          <div className="border-t border-border bg-muted px-4 py-3 text-sm">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="font-mono text-sm text-foreground">
-                x: {pendingRoi.x} · y: {pendingRoi.y} · width: {pendingRoi.width} · height:{" "}
-                {pendingRoi.height}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={confirmPendingRoi}
-                  className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-                >
-                  Confirm
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPendingRoi(null)}
-                  className="rounded-lg border border-border bg-card px-3 py-2 text-sm font-semibold text-muted-foreground transition hover:bg-accent"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
+      <div className="space-y-6 lg:col-span-3">
+        {feed ? (
+          <FeedSetupEditor feedId={feed.feedId} sourceKind={feed.sourceKind} />
+        ) : (
+          <div className="flex aspect-video flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card p-6 text-center">
+            <Video className="h-8 w-8 text-muted-foreground" />
+            <p className="text-sm font-semibold">Live CCTV feed will appear here</p>
+            <p className="max-w-md text-xs text-muted-foreground">
+              Save the RTSP camera details and keep the OpenCV feed service running. The camera is
+              discovered automatically.
+            </p>
           </div>
-        ) : null}
+        )}
       </div>
 
       <div className="lg:col-span-2 lg:self-start space-y-5 rounded-2xl border border-border bg-card p-5">
+        {feed ? (
+          <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+            Live Dahua RTSP video and OpenCV flood/marker controls are shown on the left.
+          </div>
+        ) : null}
         <Field label="Location Name">
           <input
             value={draft.location}
@@ -695,132 +350,26 @@ function CameraEditor({
           </Field>
         </div>
 
-        <Section title="Camera Connection">
-          <div className="space-y-3">
-            <Field label="IP Address">
-              <input
-                value={draft.streamConfig?.ipAddress ?? ""}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    streamConfig: {
-                      ...draft.streamConfig,
-                      ipAddress: e.target.value,
-                    },
-                  })
-                }
-                className="input"
-              />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Port">
-                <input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={draft.streamConfig?.port ?? 80}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      streamConfig: {
-                        ...draft.streamConfig,
-                        port: Number(e.target.value) || 80,
-                      },
-                    })
-                  }
-                  className="input"
-                />
-              </Field>
-              <Field label="Snapshot Path">
-                <input
-                  value={
-                    draft.streamConfig?.snapshotPath ?? "/cgi-bin/snapshot.cgi?channel=1&subtype=0"
-                  }
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      streamConfig: {
-                        ...draft.streamConfig,
-                        snapshotPath: e.target.value,
-                      },
-                    })
-                  }
-                  className="input"
-                />
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Username (Optional)">
-                <input
-                  value={draft.streamConfig?.username ?? ""}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      streamConfig: {
-                        ...draft.streamConfig,
-                        username: e.target.value,
-                      },
-                    })
-                  }
-                  className="input"
-                />
-              </Field>
-              <Field label="Password (Optional)">
-                <input
-                  type="password"
-                  value={draft.streamConfig?.password ?? ""}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      streamConfig: {
-                        ...draft.streamConfig,
-                        password: e.target.value,
-                      },
-                    })
-                  }
-                  className="input"
-                />
-              </Field>
-            </div>
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={fetchSnapshot}
-                disabled={isFetchingSnapshot}
-                className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isFetchingSnapshot ? "Fetching Snapshot…" : "Fetch Snapshot"}
-              </button>
-            </div>
-          </div>
-        </Section>
-
-        <Section title="Region of Interest (px)">
-          <p className="text-xs text-muted-foreground">
-            Drag a box on the snapshot to define the ROI. Confirm before saving.
-          </p>
-        </Section>
+        <CameraConnectionFields
+          config={draft.streamConfig}
+          onChange={(streamConfig) => setDraft({ ...draft, streamConfig })}
+        />
 
         <div className="space-y-3">
-          <div className="flex gap-2">
-            <button
-              onClick={runEvaluation}
-              disabled={isEvaluating || camera.id === "draft-camera"}
-              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isEvaluating ? "Running Evaluation…" : "Run Evaluation"}
-            </button>
-            <button
-              onClick={save}
-              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              <Save className="h-4 w-4" />
-              Save Configuration
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={save}
+            disabled={isSaving}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            <Save className="h-4 w-4" />
+            {isSaving ? "Saving…" : "Save Configuration"}
+          </button>
 
           <button
+            type="button"
             onClick={saveAsNew}
+            disabled={isSaving}
             title="Add the current settings as a brand new camera instead of overwriting this one"
             className="flex w-full items-center justify-center gap-2 rounded-lg border border-primary/40 bg-card px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-accent"
           >
@@ -828,45 +377,6 @@ function CameraEditor({
             Save As New Camera
           </button>
         </div>
-
-        {draft.last_evaluation ? (
-          <div className="rounded-xl border border-border bg-muted/40 p-3 text-xs">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="font-semibold uppercase tracking-wide text-muted-foreground">
-                Latest result
-              </span>
-              <span className="rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium uppercase text-foreground">
-                {draft.last_evaluation.status ?? "UNKNOWN"}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-muted-foreground">
-              <div>
-                <div className="text-[10px] uppercase">Water Level</div>
-                <div className="font-medium text-foreground">
-                  {draft.last_evaluation.water_level ?? "-"}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase">Water Ratio</div>
-                <div className="font-medium text-foreground">
-                  {draft.last_evaluation.water_ratio ?? "-"}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase">PA</div>
-                <div className="font-medium text-foreground">
-                  {draft.last_evaluation.pixel_detection_accuracy ?? "-"}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase">CA</div>
-                <div className="font-medium text-foreground">
-                  {draft.last_evaluation.classification_accuracy ?? "-"}
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : null}
       </div>
 
       <style>{`.input{width:100%;border-radius:.5rem;border:1px solid var(--color-border);background:var(--color-background);padding:.5rem .65rem;font-size:.875rem;outline:none}.input:focus{border-color:var(--color-primary);box-shadow:0 0 0 3px color-mix(in oklab,var(--color-primary) 25%,transparent)}`}</style>
@@ -875,8 +385,8 @@ function CameraEditor({
 }
 
 /**
- * OpenCV video feed (feed-service): ROIs, marker and dry reference are edited live on the
- * running feed; only the name and coordinates are saved to MongoDB from here.
+ * OpenCV feed: ROIs, marker and dry reference are edited on the running source; camera details
+ * and live RTSP connection settings are saved to MongoDB from here.
  */
 function FeedCameraEditor({ camera }: { camera: Camera }) {
   const [draft, setDraft] = useState<Camera>(camera);
@@ -891,13 +401,19 @@ function FeedCameraEditor({ camera }: { camera: Camera }) {
     store.updateCamera(camera.id, {
       location: draft.location,
       coordinates: draft.coordinates,
+      streamConfig: draft.streamConfig,
     });
     try {
       const response = await fetch(`/api/cameras/${encodeURIComponent(camera.id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          camera: { ...camera, location: draft.location, coordinates: draft.coordinates },
+          camera: {
+            ...camera,
+            location: draft.location,
+            coordinates: draft.coordinates,
+            streamConfig: draft.streamConfig,
+          },
         }),
       });
       if (!response.ok) throw new Error(`Server returned ${response.status}`);
@@ -914,14 +430,23 @@ function FeedCameraEditor({ camera }: { camera: Camera }) {
   return (
     <div className="grid gap-6 lg:grid-cols-5">
       <div className="lg:col-span-3">
-        <FeedSetupEditor feedId={camera.feed!.feedId} />
+        <FeedSetupEditor feedId={camera.feed!.feedId} sourceKind={camera.feed!.sourceKind} />
       </div>
       <div className="space-y-5 rounded-2xl border border-border bg-card p-5 lg:col-span-2 lg:self-start">
         <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
           <Video className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            Recorded CDRRMO feed <span className="font-mono">{camera.feed!.feedId}</span>, processed
-            by the OpenCV feed service. Readings are written to MongoDB every second.
+            {camera.feed!.sourceKind === "file" ? (
+              <>
+                Recorded demo feed <span className="font-mono">{camera.feed!.feedId}</span>,
+                processed by the OpenCV feed service.
+              </>
+            ) : (
+              <>
+                Live Dahua RTSP feed, processed by the OpenCV feed service. Readings are written to
+                MongoDB every second.
+              </>
+            )}
           </span>
         </div>
         <Field label="Location Name">
@@ -952,12 +477,91 @@ function FeedCameraEditor({ camera }: { camera: Camera }) {
             />
           </Field>
         </div>
+        <CameraConnectionFields
+          config={draft.streamConfig}
+          disabled={camera.feed!.sourceKind === "file"}
+          demo={camera.feed!.sourceKind === "file"}
+          onChange={(streamConfig) => setDraft({ ...draft, streamConfig })}
+        />
         <Button type="button" className="w-full" onClick={save} disabled={isSaving}>
           <Save className="h-4 w-4" />
           {isSaving ? "Saving…" : "Save camera details"}
         </Button>
       </div>
     </div>
+  );
+}
+
+function CameraConnectionFields({
+  config,
+  onChange,
+  disabled = false,
+  demo = false,
+}: {
+  config: Camera["streamConfig"];
+  onChange: (config: NonNullable<Camera["streamConfig"]>) => void;
+  disabled?: boolean;
+  demo?: boolean;
+}) {
+  const values = config ?? { ipAddress: "" };
+  function update(patch: Partial<NonNullable<Camera["streamConfig"]>>) {
+    onChange({ ...values, ...patch });
+  }
+
+  return (
+    <Section title="Camera Connection">
+      {demo ? (
+        <p className="mb-3 text-xs text-muted-foreground">
+          Demo video feeds use local recordings, so camera connection settings are placeholders.
+        </p>
+      ) : null}
+      <div className="space-y-3">
+        <Field label="IP Address">
+          <Input
+            value={demo ? "" : values.ipAddress}
+            placeholder={demo ? "Local demo video — no IP address" : ""}
+            disabled={disabled}
+            onChange={(event) => update({ ipAddress: event.target.value })}
+          />
+        </Field>
+        <Field label="RTSP Port">
+          <Input
+            type="number"
+            min={1}
+            max={65535}
+            value={demo ? "" : (values.rtspPort ?? 554)}
+            placeholder={demo ? "Not applicable" : ""}
+            disabled={disabled}
+            onChange={(event) => update({ rtspPort: Number(event.target.value) || 554 })}
+          />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Username">
+            <Input
+              value={demo ? "" : (values.username ?? "")}
+              placeholder={demo ? "Not applicable" : "admin"}
+              disabled={disabled}
+              onChange={(event) => update({ username: event.target.value })}
+            />
+          </Field>
+          <Field label="Password">
+            <Input
+              type="password"
+              value={demo ? "" : (values.password ?? "")}
+              placeholder={demo ? "Not applicable" : "Optional"}
+              disabled={disabled}
+              onChange={(event) => update({ password: event.target.value })}
+            />
+          </Field>
+        </div>
+        {!demo ? (
+          <p className="text-xs text-muted-foreground">
+            Dahua RTSP uses channel 1, main stream. Enter the camera IP; the RTSP address is built
+            automatically.
+          </p>
+        ) : null}
+      </div>
+    </Section>
   );
 }
 

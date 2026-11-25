@@ -37,6 +37,8 @@ __pycache__/
 # OpenCV feed service: the CDRRMO clips are large and stay local
 feed-service/videos/*
 !feed-service/videos/README.md
+# Per-camera RTSP calibration files are generated locally.
+feed-service/setups/cctv-*/
 # measurement captures (snapshots + metrics) grow while the service runs
 feed-service/captures/
 

@@ -42,6 +42,9 @@ type RawCameraDoc = {
   stream_config?: {
     ipAddress: string;
     port?: number;
+    rtspPort?: number;
+    rtspChannel?: number;
+    rtspSubtype?: number;
     username?: string;
     password?: string;
     snapshotPath?: string;
@@ -52,6 +55,9 @@ type RawCameraDoc = {
     width: number;
     height: number;
     vertices?: Array<{ x: number; y: number }>;
+    imageWidth?: number;
+    imageHeight?: number;
+    openCvSynced?: boolean;
   };
   hsv_thresholds?: {
     h_min: number;
@@ -67,6 +73,8 @@ type RawCameraDoc = {
 // Written by feed-service/mongo_sink.py (snake_case is the database contract).
 type RawFeedInfo = {
   feed_id: string;
+  camera_id?: string;
+  source_kind?: "file" | "dahua";
   stream_path?: string;
   frame_size?: [number, number] | null;
   calibrated?: boolean;
@@ -116,6 +124,7 @@ function normalizeFloodStatus(
 function mapFeed(raw: RawFeedInfo): FeedInfo {
   return {
     feedId: raw.feed_id,
+    sourceKind: raw.source_kind ?? "file",
     streamPath: raw.stream_path ?? `/api/feeds/${encodeURIComponent(raw.feed_id)}/stream`,
     frameSize: raw.frame_size ?? null,
     calibrated: Boolean(raw.calibrated),
@@ -248,7 +257,11 @@ export async function getCameraFeeds(): Promise<Camera[]> {
     }
   }
 
-  return docs.map(mapCamera);
+  return docs
+    .filter(
+      (doc) => doc.feed?.source_kind !== "dahua" || Boolean(doc.stream_config?.ipAddress?.trim()),
+    )
+    .map(mapCamera);
 }
 
 function buildCameraSetPayload(camera: Camera): Record<string, unknown> {
@@ -282,14 +295,16 @@ function buildCameraSetPayload(camera: Camera): Record<string, unknown> {
     setPayload.stream_config = camera.streamConfig;
   }
 
-  // Feed cameras: the feed service owns the live fields (level, status, ROI, feed metrics);
-  // a Camera Config save only changes the name and coordinates.
+  // The feed service owns live measurements. Dahua snapshot ROI is also kept in camera config
+  // and synchronized with the OpenCV flood ROI by the Camera Config page.
   if (camera.feed) {
     delete setPayload.water_level;
     delete setPayload.status;
     delete setPayload.timestamp;
-    delete setPayload.roi_config;
-    delete setPayload.stream_config;
+    if (camera.feed.sourceKind === "file") {
+      delete setPayload.stream_config;
+      delete setPayload.roi_config;
+    }
   }
 
   return setPayload;

@@ -55,7 +55,7 @@
     "day": "reference_dry_mastersons_day.png"
   },
   "marker_locked": false,
-  "virtual_marker": true,
+  "virtual_marker": false,
   "physical_marker_references": {
     "day": "reference_dry_mastersons_day.png"
   },

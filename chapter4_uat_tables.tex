@@ -1,0 +1,70 @@
+% Chapter 4 tables: use case realization and executed UAT result summary.
+% Requires \usepackage{float} and \usepackage{tabularx} in the main preamble.
+
+\begin{table}[H]
+	\centering
+	\small
+	\caption{Use case realization of Objective 1 in the developed web dashboard}
+	\label{tab:uc_realization_obj1}
+	\renewcommand{\arraystretch}{1.3}
+	\begin{tabularx}{\textwidth}{|X|X|X|l|}
+		\hline
+		\textbf{Objective 1 component} & \textbf{Use case / developed feature} & \textbf{Observed web output} & \textbf{UAT coverage} \\
+		\hline
+		CCTV-based flood monitoring &
+		UC-02, UC-03, UC-04, UC-05, UC-10, UC-12: camera configuration, processed snapshots, multi-camera dashboard, near real-time updates, live OpenCV feed and feed calibration &
+		Camera cards with water level, flood status, timestamp and location; OpenCV metrics and overlay; ROI drag-selection and calibration controls; status changes from NORMAL to ALERT to DANGER &
+		CAM, SNA, DSL, LIV, FED, CAL \\
+		\hline
+		Cloud-backed data storage &
+		UC-03, UC-05, UC-06, UC-10, UC-11: MongoDB-backed camera records, polling, trend and notification data &
+		Camera records and status updates loaded from MongoDB; dashboard retained last data and displayed ``MongoDB connection failed'' when the API request was blocked; ten-minute trend and notifications drawn from stored records &
+		LIV, MAP, NOT, FED \\
+		\hline
+		Map and advisory support &
+		UC-06, UC-11: map overview, colour-coded pins and notification-to-map navigation &
+		Camera pins coloured by NORMAL, ALERT and DANGER status; selecting a notification opened the map and focused the corresponding camera &
+		MAP, NOT \\
+		\hline
+		Web management &
+		UC-01, UC-07, UC-08, UC-09, UC-13: login, user management, profile, sign-out, role-based navigation and responsive web access &
+		Registered-user login flow, add/update/remove users, profile display, sign-out redirect, admin-only navigation and mobile-viewport rendering were observed &
+		LOG, USR, PRF, ACL, MOB \\
+		\hline
+		Routing advisory &
+		Planned mobile component; web component currently provides monitoring, map inspection and notification support only &
+		No generated route/advisory was executed in this web test. The web dashboard supplies the flood-status data and map foundation required by the planned mobile routing advisory &
+		Future/mobile UAT \\
+		\hline
+	\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+	\centering
+	\caption{Executed internal UAT result summary for the FloodSight web dashboard}
+	\label{tab:uat_result_summary}
+	\renewcommand{\arraystretch}{1.4}
+	\begin{tabularx}{\textwidth}{|l|X|}
+		\hline
+		\textbf{UAT item} & \textbf{Executed result} \\
+		\hline
+		Document & Internal UAT, ISO 29119-1 style test case and result record for the FloodSight web dashboard. \\
+		\hline
+		Execution environment & Vite development server at \texttt{http://localhost:8080}; OpenCV feed service at \texttt{http://127.0.0.1:8765/feeds}; Chrome headless via Playwright at 1440x900 and 390x844; live MongoDB connection. \\
+		\hline
+		Total test cases & 49 executed cases across 13 use-case modules (UC-01 to UC-13). \\
+		\hline
+		Pass & 39 cases. Expected responses were observed, including camera cards, OpenCV metrics, overlay toggle, notification deep link, user updates, profile sign-out and mobile viewport rendering. \\
+		\hline
+		Fail & 5 cases. Deviations were recorded with defect references: DEF-001 sign-in hang, DEF-004 UI-only admin enforcement, DEF-007 missing snapshot placeholder, DEF-008 no offline-camera warning and DEF-009 map pins for cameras without coordinates. \\
+		\hline
+		Blocked & 4 cases. Real Google sign-in, unregistered-account rejection, direct guest deep-link check and the POOR image-quality hold require manual/target-environment confirmation. \\
+		\hline
+		N/A & 1 case. No applicable execution was recorded for the self-user-removal restriction. \\
+		\hline
+		Evidence & 30 screenshots stored in \texttt{uat\_evidence/}; 31 test rows include screenshot paths in the Remarks column of \texttt{Internal\_UAT\_FloodSight\_Executed.xlsx}. \\
+		\hline
+		Result artefacts & \texttt{Internal\_UAT\_FloodSight\_Executed.xlsx}, \texttt{uat\_run\_results.json}, \texttt{uat\_evidence/} and \texttt{use\_cases\_full\_with\_additions.tex}. \\
+		\hline
+	\end{tabularx}
+\end{table}

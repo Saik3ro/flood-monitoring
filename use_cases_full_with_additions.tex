@@ -1,0 +1,547 @@
+% ─────────────────────────────────────────
+	% TABLE 1: WEB DASHBOARD USE CASES (FULL SET)
+	% UC-01 and UC-03 to UC-07: from the paper (unchanged).
+	% UC-02: revised to use drag-selected ROI and camera location details;
+	% threshold configuration is no longer part of the dashboard form.
+	% UC-08 to UC-13: suggested additions, based on features implemented in
+	% SPEC.md, LOGS.md and PROMPTS/ but not yet described as use cases.
+	% Each addition is preceded by a % ADDED comment; delete the comment and
+	% the corresponding table if you do not want that use case in the paper.
+	% Requires packages: float (for [H]) and tabularx.
+	% ─────────────────────────────────────────
+	
+	\begin{table}[H]
+		\centering
+		\caption{Use case descriptions --- Flood monitoring system (web dashboard)}
+		\label{tab:uc_dashboard}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-01 \\
+			\hline
+			\textbf{Use Case Name} & Log in to the system \\
+			\hline
+			\textbf{Actor(s)} & Admin, Authorities, Viewers \\
+			\hline
+			\textbf{Description} & The user authenticates into the web dashboard 
+			using valid login credentials via Google Authentication to gain access 
+			to flood monitoring features. \\
+			\hline
+			\textbf{Precondition} & The user has a registered and authorized account. \\
+			\hline
+			\textbf{Postcondition} & The user is granted access to the dashboard 
+			according to their assigned role. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The user opens the web dashboard. \newline
+			2. The user selects the Google Authentication option. \newline
+			3. The system verifies the credentials. \newline
+			4. The system grants access and redirects the user to the main 
+			dashboard. \\
+			\hline
+			\textbf{Alternative Flow} & If credentials are invalid, the system 
+			displays an error message and denies access. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-02 \\
+			\hline
+			\textbf{Use Case Name} & Configure camera set ups \\
+			\hline
+			\textbf{Actor(s)} & Admin \\
+			\hline
+			\textbf{Description} & The admin configures the CCTV camera parameters 
+			within the dashboard, including the Region of Interest (ROI) boundaries 
+			defined by dragging over a camera snapshot and the camera location 
+			details used for flood monitoring at each site. \\
+			\hline
+			\textbf{Precondition} & The admin is logged in with administrator 
+			privileges. \\
+			\hline
+			\textbf{Postcondition} & The updated camera configuration parameters 
+			are saved and applied to the image processing pipeline for the 
+			specified camera. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The admin navigates to the camera configuration section. \newline
+			2. The admin selects a specific camera from the list. \newline
+			3. The admin drags over the snapshot to define or update the ROI 
+			boundaries. \newline
+			4. The system saves the configuration and applies it to subsequent 
+			snapshot processing. \\
+			\hline
+			\textbf{Alternative Flow} & If invalid parameter values are entered, 
+			the system prompts the admin to correct the input before saving. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-03 \\
+			\hline
+			\textbf{Use Case Name} & View processed CCTV snapshots \\
+			\hline
+			\textbf{Actor(s)} & Admin, Authorities, Viewers \\
+			\hline
+			\textbf{Description} & The user views the most recent processed 
+			snapshot from each CCTV camera, displayed as a card showing the 
+			captured image alongside its corresponding water level, flood status, 
+			timestamp, and location. \\
+			\hline
+			\textbf{Precondition} & The user is logged in and at least one camera 
+			has submitted a processed snapshot to MongoDB. \\
+			\hline
+			\textbf{Postcondition} & The processed snapshot and its associated 
+			metadata are displayed on the dashboard. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The user accesses the main dashboard. \newline
+			2. The system retrieves the latest processed snapshot data from 
+			MongoDB. \newline
+			3. The system displays each snapshot as a card with water level, 
+			flood status, timestamp, and location. \newline
+			4. The user selects a card to view an enlarged snapshot with detailed 
+			metadata. \\
+			\hline
+			\textbf{Alternative Flow} & If no snapshot data is available for a 
+			camera, the card displays a placeholder with the last known status 
+			and timestamp. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-04 \\
+			\hline
+			\textbf{Use Case Name} & Access dashboard --- multiple CCTV data \\
+			\hline
+			\textbf{Actor(s)} & Admin, Authorities, Viewers \\
+			\hline
+			\textbf{Description} & The user accesses a consolidated dashboard view 
+			displaying processed data from all active CCTV cameras simultaneously, 
+			enabling efficient monitoring of multiple flood-prone locations in a 
+			single interface. \\
+			\hline
+			\textbf{Precondition} & The user is logged in and multiple cameras 
+			have active data records in MongoDB. \\
+			\hline
+			\textbf{Postcondition} & All active camera feeds and their processed 
+			flood data are displayed in a horizontally scrollable card layout. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The user navigates to the main dashboard. \newline
+			2. The system retrieves all active camera records from MongoDB. \newline
+			3. The system displays all camera data as scrollable cards. \newline
+			4. The user scrolls through the cards to review flood conditions 
+			across all monitored locations. \\
+			\hline
+			\textbf{Alternative Flow} & If a camera is offline or has not 
+			submitted data within the expected interval, its card is flagged with 
+			a connectivity warning. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-05 \\
+			\hline
+			\textbf{Use Case Name} & Monitor near real-time flood updates \\
+			\hline
+			\textbf{Actor(s)} & Admin, Authorities, Viewers \\
+			\hline
+			\textbf{Description} & The user monitors continuously updated flood 
+			conditions across all camera locations, with the dashboard 
+			automatically refreshing to reflect the latest water level 
+			measurements and flood status classifications retrieved from MongoDB. \\
+			\hline
+			\textbf{Precondition} & The user is logged in and the system is 
+			actively processing snapshots and writing results to MongoDB. \\
+			\hline
+			\textbf{Postcondition} & The dashboard displays the most current 
+			flood status for each monitored location without requiring manual 
+			page refresh. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The user remains on the dashboard. \newline
+			2. The system periodically polls MongoDB for new flood data. \newline
+			3. Upon detecting updated records, the system refreshes the affected 
+			cards with the new water level and flood status. \newline
+			4. The user observes the updated conditions in near real time. \\
+			\hline
+			\textbf{Alternative Flow} & If the connection to MongoDB is 
+			interrupted, the dashboard displays a sync error indicator and 
+			retains the last successfully retrieved data until the connection 
+			is restored. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-06 \\
+			\hline
+			\textbf{Use Case Name} & View map-based CCTV overview \\
+			\hline
+			\textbf{Actor(s)} & Admin, Authorities, Viewers \\
+			\hline
+			\textbf{Description} & The user switches to a map-based view that 
+			displays all CCTV camera locations as pins on an interactive map, 
+			with each pin color-coded according to the current flood status 
+			(GREEN for NORMAL, YELLOW for ALERT, RED for DANGER). Selecting 
+			a pin reveals the corresponding snapshot and detailed flood 
+			information for that location. \\
+			\hline
+			\textbf{Precondition} & The user is logged in and at least one 
+			camera has an active record in MongoDB with geographic coordinates. \\
+			\hline
+			\textbf{Postcondition} & The map displays all camera locations with 
+			their current flood status and the user can inspect individual 
+			camera details by selecting a pin. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The user selects the map overview option from the dashboard. 
+			\newline
+			2. The system retrieves all camera locations and their current 
+			flood statuses from MongoDB. \newline
+			3. The system renders each camera as a color-coded pin on the 
+			interactive map. \newline
+			4. The user selects a pin to view the corresponding snapshot, 
+			water level, flood status, timestamp, and location name. \\
+			\hline
+			\textbf{Alternative Flow} & If geographic coordinates are missing 
+			for a camera, that camera is excluded from the map view and 
+			displayed only in the card layout. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-07 \\
+			\hline
+			\textbf{Use Case Name} & Manage user access \\
+			\hline
+			\textbf{Actor(s)} & Admin \\
+			\hline
+			\textbf{Description} & The admin manages user accounts within the 
+			system, including adding new authorized users, assigning roles 
+			(Admin or Viewer), and revoking access for accounts that are no 
+			longer authorized to use the dashboard. \\
+			\hline
+			\textbf{Precondition} & The admin is logged in with administrator 
+			privileges. \\
+			\hline
+			\textbf{Postcondition} & The user account changes are saved and 
+			immediately reflected in the system's access control records. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The admin navigates to the user management section. \newline
+			2. The admin adds, edits, or removes a user account. \newline
+			3. The admin assigns or updates the user's role. \newline
+			4. The system saves the changes and updates access permissions 
+			accordingly. \\
+			\hline
+			\textbf{Alternative Flow} & If the admin attempts to remove their 
+			own account, the system displays a warning and prevents the 
+			action to avoid losing administrator access. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	% ─────────────────────────────────────────
+	% ADDED UC-08: profile page and sign-out are required by SPEC.md 4.1 and
+	% the acceptance criteria, but are not described as a use case in the paper.
+	% ─────────────────────────────────────────
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-08 \\
+			\hline
+			\textbf{Use Case Name} & View account profile and sign out \\
+			\hline
+			\textbf{Actor(s)} & Admin, Authorities, Viewers \\
+			\hline
+			\textbf{Description} & The user reviews the account information 
+			linked to the signed-in Google account, including name, email, 
+			assigned role and profile photo, and can end the session through 
+			the sign-out action. \\
+			\hline
+			\textbf{Precondition} & The user is logged in and the account 
+			record exists in the system. \\
+			\hline
+			\textbf{Postcondition} & The account details are displayed while 
+			signed in; after sign-out the session is ended and protected 
+			pages are no longer accessible. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The user opens the profile page from the header avatar. \newline
+			2. The system retrieves and displays the user's name, email, 
+			role and Google profile photo. \newline
+			3. The user selects the sign-out option. \newline
+			4. The system clears the session and redirects the user to the 
+			login page. \\
+			\hline
+			\textbf{Alternative Flow} & If the profile photo is unavailable, 
+			the system displays a default avatar while keeping the account 
+			details visible. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	% ─────────────────────────────────────────
+	% ADDED UC-09: role-based restriction of admin-only pages and actions is
+	% specified in SPEC.md 4.1 and partially covered by UC-01 and UC-07, but
+	% deserves an explicit use case for access-control testing.
+	% ─────────────────────────────────────────
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-09 \\
+			\hline
+			\textbf{Use Case Name} & Enforce role-based access control \\
+			\hline
+			\textbf{Actor(s)} & Admin, Authorities, Viewers \\
+			\hline
+			\textbf{Description} & The system restricts administrative pages 
+			and configuration actions to the dedicated admin account, while 
+			authorities and viewers are limited to dashboard monitoring 
+			features. \\
+			\hline
+			\textbf{Precondition} & The user is authenticated and an account 
+			role has been assigned. \\
+			\hline
+			\textbf{Postcondition} & The user can access only the features 
+			permitted by the assigned role. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The system resolves the signed-in account to its assigned role. 
+			\newline
+			2. The system shows navigation links allowed for that role. \newline
+			3. For an admin account, the system allows access to camera 
+			configuration and user access management. \newline
+			4. For an authority or viewer account, the system permits dashboard 
+			viewing only. \\
+			\hline
+			\textbf{Alternative Flow} & If a non-admin user attempts to open an 
+			admin-only page or invoke an administrative action, the system 
+			denies access and returns the user to the dashboard. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	% ─────────────────────────────────────────
+	% ADDED UC-10: live OpenCV feed viewing, overlay toggle, metrics and the
+	% 10-minute trend are implemented (SPEC.md 4.4, LOGS.md 11/10/2026) but are
+	% not represented in the paper's use cases.
+	% ─────────────────────────────────────────
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-10 \\
+			\hline
+			\textbf{Use Case Name} & View live OpenCV feed, metrics and trend \\
+			\hline
+			\textbf{Actor(s)} & Admin, Authorities, Viewers \\
+			\hline
+			\textbf{Description} & The user selects a feed camera to watch its 
+			live processed video in the detail panel, toggle the OpenCV overlay 
+			between the annotated and clean views, read the current flood 
+			metrics, and review the ten-minute water-level trend stored in 
+			MongoDB. \\
+			\hline
+			\textbf{Precondition} & The user is logged in and the feed service 
+			is running with a configured camera clip. \\
+			\hline
+			\textbf{Postcondition} & The live feed, current metrics and 
+			water-level trend are displayed for the selected camera. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The user selects a feed camera card on the dashboard. \newline
+			2. The system loads the live video stream in the detail panel. \newline
+			3. The user toggles the OpenCV overlay to show or hide the ROI, 
+			water tint and gauge while measurement continues. \newline
+			4. The system displays live metrics such as water level, flood 
+			status, coverage, confidence, frame rate, resolution, image 
+			quality and processing speed. \newline
+			5. The system retrieves and plots the ten-minute water-level 
+			trend from MongoDB. \\
+			\hline
+			\textbf{Alternative Flow} & If the camera clip is missing or the 
+			feed is unavailable, the system displays a placeholder message 
+			and keeps the remaining dashboard cards usable. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	% ─────────────────────────────────────────
+	% ADDED UC-11: the notification sidebar and its deep link to Map View are
+	% implemented (PROMPTS/newMapViewAndNotificationSidebar.md, LOGS.md
+	% 08/13/2026) but are absent from the paper's use cases.
+	% ─────────────────────────────────────────
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-11 \\
+			\hline
+			\textbf{Use Case Name} & Respond to a flood notification \\
+			\hline
+			\textbf{Actor(s)} & Admin, Authorities, Viewers \\
+			\hline
+			\textbf{Description} & The user reviews a severity-ordered sidebar 
+			of flood notifications derived from the current camera statuses 
+			in MongoDB and selects a notification to locate the affected 
+			camera on the map. \\
+			\hline
+			\textbf{Precondition} & The user is logged in and at least one 
+			camera has a status record in MongoDB. \\
+			\hline
+			\textbf{Postcondition} & The notification list reflects the current 
+			status of each camera and the selected camera is focused on the map. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The user views the notification sidebar on the dashboard. \newline
+			2. The system lists cameras ordered by Danger, Alert and Normal 
+			status with matching colour indicators. \newline
+			3. The user selects a notification for a specific camera. \newline
+			4. The system opens the map view, focuses the corresponding pin 
+			and displays its flood details. \\
+			\hline
+			\textbf{Alternative Flow} & On a narrow screen, the sidebar is 
+			collapsed into a notification button; selecting the button opens 
+			the slide-over list with the same behaviour. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	% ─────────────────────────────────────────
+	% ADDED UC-12: advanced first-time feed calibration (polygon ROI, marker
+	% ROI, dry reference, virtual marker, pause and restart) is implemented in
+	% SPEC.md 4.4 / LOGS.md but is only partially described by UC-02.
+	% ─────────────────────────────────────────
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-12 \\
+			\hline
+			\textbf{Use Case Name} & Calibrate an OpenCV feed camera \\
+			\hline
+			\textbf{Actor(s)} & Admin \\
+			\hline
+			\textbf{Description} & The admin performs first-time calibration of 
+			a feed camera by defining the flood ROI polygon and four-corner 
+			marker ROI, setting the reference height, capturing a dry reference 
+			on a paused frame, locking or converting the virtual marker, and 
+			saving the setup before restarting the video. \\
+			\hline
+			\textbf{Precondition} & The admin is logged in and the selected 
+			feed camera is active. \\
+			\hline
+			\textbf{Postcondition} & The calibrated setup is saved and applied 
+			to subsequent measurement of the camera clip. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The admin opens the feed setup editor for the selected camera. 
+			\newline
+			2. The admin drags the flood ROI polygon and marker ROI points on 
+			the live video and applies the new ROIs. \newline
+			3. The admin sets the reference height, pauses the video on a dry 
+			frame and captures the dry reference. \newline
+			4. The admin locks or converts the virtual marker as required, then 
+			resumes the video. \newline
+			5. The admin saves the setup and restarts the video; the system 
+			applies the saved calibration to later captures. \\
+			\hline
+			\textbf{Alternative Flow} & If the setup values are invalid, the 
+			system rejects the request, reports the validation problems and 
+			leaves the previous setup unchanged. \\
+			\hline
+		\end{tabularx}
+	\end{table}
+	
+	% ─────────────────────────────────────────
+	% ADDED UC-13: responsive use on mobile is a stated acceptance criterion
+	% in SPEC.md sections 5 and 9 but is not captured as a use case.
+	% ─────────────────────────────────────────
+	\begin{table}[H]
+		\centering
+		\caption*{\textit{Table~\ref{tab:uc_dashboard} continued}}
+		\renewcommand{\arraystretch}{1.4}
+		\begin{tabularx}{\textwidth}{|l|X|}
+			\hline
+			\textbf{Use Case ID} & UC-13 \\
+			\hline
+			\textbf{Use Case Name} & Use the dashboard on a mobile viewport \\
+			\hline
+			\textbf{Actor(s)} & Admin, Authorities, Viewers \\
+			\hline
+			\textbf{Description} & The user monitors flood conditions and 
+			performs permitted tasks from a mobile browser, where the 
+			dashboard layout, navigation, notification drawer and map view 
+			adapt to the smaller screen. \\
+			\hline
+			\textbf{Precondition} & The user is logged in and the browser is 
+			set to a mobile viewport size. \\
+			\hline
+			\textbf{Postcondition} & Monitoring information and permitted 
+			actions remain usable without loss of functionality. \\
+			\hline
+			\textbf{Main Flow} & 
+			1. The user opens the web dashboard on a mobile browser. \newline
+			2. The system reflows the camera cards, navigation and status 
+			summary for the narrow screen. \newline
+			3. The user opens the collapsed notification drawer and selects a 
+			notification. \newline
+			4. The system opens the map view and shows the selected camera 
+			details in a readable layout. \\
+			\hline
+			\textbf{Alternative Flow} & If a control cannot fit the screen, 
+			the system keeps it reachable through a collapsed menu or scrollable 
+			area rather than hiding it. \\
+			\hline
+		\end{tabularx}
+	\end{table}

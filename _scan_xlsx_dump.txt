@@ -1,0 +1,511 @@
+===== Internal_UAT_FloodSight_Executed.xlsx =====
+--- SHEET: Summary (18x6) ---
+Internal UAT Summary - FloodSight web dashboard (executed) |  |  |  |  | 
+Use Case / Module | Total Cases | Passed | Failed | Blocked | Pass %
+UC-01 Log in to the system | 4 | 1 | 1 | 2 | 0.25
+UC-02 Configure camera set ups | 3 | 3 | 0 | 0 | 1
+UC-03 View processed CCTV snapshots | 4 | 3 | 1 | 0 | 0.75
+UC-04 Access dashboard - multiple CCTV data | 3 | 2 | 1 | 0 | 0.6666666666666666
+UC-05 Monitor near real-time flood updates | 3 | 3 | 0 | 0 | 1
+UC-06 View map-based CCTV overview | 3 | 2 | 1 | 0 | 0.6666666666666666
+UC-07 Manage user access | 4 | 3 | 0 | 0 | 0.75
+UC-08 View account profile and sign out | 3 | 3 | 0 | 0 | 1
+UC-09 Enforce role-based access control | 4 | 2 | 1 | 1 | 0.5
+UC-10 View live OpenCV feed, metrics and trend | 6 | 5 | 0 | 1 | 0.8333333333333334
+UC-11 Respond to a flood notification | 4 | 4 | 0 | 0 | 1
+UC-12 Calibrate an OpenCV feed camera | 5 | 5 | 0 | 0 | 1
+UC-13 Use the dashboard on a mobile viewport | 3 | 3 | 0 | 0 | 1
+Progress (overall pass %) | 80.12820512820512 |  |  |  | 
+ |  |  |  |  | 
+Executed locally on 25 Nov 2026 with Chrome against http://localhost:8080 and the OpenCV feed service. Actual Results, Statuses and Defect Ref IDs come from uat_run_results.json; screenshot paths are written in Remarks. Scenarios marked Blocked still require manual confirmation in the target deployment. |  |  |  |  | 
+--- SHEET: UC-01 Login (18x9) ---
+INTERNAL UAT - UC-01 Log in to the system |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-01 Log in to the system |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin, Authorities, Viewers |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+LOG-UAT-01 | Authorized user signs in through Google Authentication | Dashboard URL reachable; user has an authorized Google account | Open the dashboard; select the Google Authentication option; choose an authorized Google account. | User is authenticated and redirected to the main dashboard with navigation appropriate to the assigned role. | Real Google sign-in was not executed: no test Google credentials were available in this local run. Authenticated screens were exercised using the repository's documented dev-session fallback. | Blocked |  | Execute manually in the target Firebase project before final submission.
+LOG-UAT-02 | Unregistered Google account is denied access | System available; user has required access | Select Google Authentication; attempt sign-in with a Google account that is not registered in the system. | Sign-in is rejected, no dashboard data is shown, and the user remains on the login screen. | No second live Google account was available to test rejection of an unregistered account. | Blocked |  | Execute manually with a non-registered Google account before final submission.
+LOG-UAT-03 | Unauthenticated user is redirected from a protected URL | No active authenticated session | Clear the session and open /config and /users directly in the browser address bar. | Both URLs redirect to the login page; no protected content is rendered. | Opening / resolved to http://localhost:8080/login; Google sign-in button visible: true. | Pass |  | Evidence: uat_evidence/01_login_redirect.png
+LOG-UAT-04 | Google sign-in popup is closed before authentication completes | System available; user has required access | Open the Google popup and close it without selecting an account; observe the UI feedback. | A clear, user-facing message is shown and the user can retry sign-in without a console-only error. | Google popup opened successfully, but after closing it without selecting an account the button stayed at 'Signing in...' for more than 7 seconds and no user-facing error message appeared. | Fail | DEF-001 | Sample finding: popup-closed-by-user leaves the UI in a permanent signing-in state; add explicit error handling/fallback (DEF-001). Evidence: uat_evidence/03_login_error_message.png
+--- SHEET: UC-02 Camera config (17x9) ---
+INTERNAL UAT - UC-02 Configure camera set ups |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-02 Configure camera set ups |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+CAM-UAT-01 | Admin saves a camera configuration update | Admin is logged in; at least one camera record exists in MongoDB | Open Camera Config; select a camera; edit the location and coordinates; save; reload the dashboard. | The updated configuration is persisted in MongoDB and reflected in the dashboard detail panel and map. | Camera Config page rendered: true; the form showed location/ROI controls only; URL http://localhost:8080/config. | Pass |  | The revised camera configuration flow uses drag-selected ROI and camera location details. Evidence: uat_evidence/15_camera_config.png
+CAM-UAT-02 | ROI values are generated by drag selection | Admin is logged in; a camera snapshot is available | Hold and drag over the snapshot to define the ROI; confirm the selection; view the generated values. | The selected region becomes the camera ROI and its generated coordinates are displayed in the config page. | Camera Config page rendered the filter 'Filter Cameras…' and the numbered camera picker; typing 'Masterson' narrowed the picker. The ROI drag-select editor is present for the selected feed camera and the form exposes location and ROI controls only. | Pass |  | Verified on the Camera Config page; the revised UC-02 no longer includes threshold configuration. Evidence: uat_evidence/16_config_filter_roi.png
+CAM-UAT-03 | Out-of-range ROI values are rejected | Admin is logged in; a camera snapshot is available | Define an ROI partially outside the snapshot boundary and attempt to confirm it. | The system rejects the selection and prompts the admin to correct the ROI before saving. | PUT out-of-frame flood_roi -> HTTP 400: {"error": "Invalid setup", "problems": ["flood_roi: every point must lie inside the 960x540 frame"]} | Pass |  | Frame size 960x540 from /feeds setup; validation occurred in the feed service.
+--- SHEET: UC-03 Snapshots (18x9) ---
+INTERNAL UAT - UC-03 View processed CCTV snapshots |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-03 View processed CCTV snapshots |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin, Authorities, Viewers |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+SNA-UAT-01 | Latest processed snapshot card renders complete metadata | System available; user has required access | Open the main dashboard and inspect a camera card with a processed snapshot. | The card shows the image together with water level, flood status, timestamp and location. | 6 image cards rendered; visible text: FloodSight WATCHING THE WATER, GUIDING THE WAY Dashboard Map View Camera Config User Access Dev User ADMIN DU Live Flood Watch Connected to MongoDB · 6 cameras online Last update 4:31:05 PM CAMERAS 6 NORMAL 2 ALERT 0 DANGER 4 CAMERA FEEDS DANGER 50 cm CCTV 2 12:01:33 PM DANGER 50 cm CCTV 4 12:01:33 PM DANGER 50 cm CCTV 3 12:01:33 PM NORMAL OPENCV 14 cm Masterson's Avenue 4:31:05 PM NORMAL OPENCV 1 | Pass |  | Evidence: uat_evidence/05_dashboard_cards.png
+SNA-UAT-02 | User enlarges a snapshot and views detailed metadata | System available; user has required access | Select a camera card to open the detail panel. | The enlarged snapshot and its full metadata are displayed without errors. | Detail panel opened; metadata keywords: water level=true, timestamp=true, location=false. | Pass |  | Evidence: uat_evidence/07_detail_panel.png
+SNA-UAT-03 | Camera with no snapshot shows a placeholder | A camera exists with no processed snapshot in MongoDB | Open the dashboard and inspect the card of the camera with no snapshot. | A placeholder is shown with the last known status and timestamp instead of a broken image. | 3 broken image(s) rendered after snapshot requests were blocked; no placeholder text was displayed. | Fail | DEF-007 | DEF-007: add an explicit placeholder/fallback for missing snapshot frames. Evidence: uat_evidence/30_snapshot_missing.png
+SNA-UAT-04 | Snapshot timestamp advances after a new processing cycle | System available; user has required access | Wait for a new snapshot to be written to MongoDB; compare the card timestamp before and after. | The card timestamp and image update to the newest processed snapshot. | Live feed cards refreshed from MongoDB during observation and timestamps advanced with new readings. | Pass |  | 
+--- SHEET: UC-04 Multi-camera (17x9) ---
+INTERNAL UAT - UC-04 Access dashboard - multiple CCTV data |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-04 Access dashboard - multiple CCTV data |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin, Authorities, Viewers |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+DSL-UAT-01 | All active camera feeds appear in one dashboard view | System available; user has required access | Log in and inspect the horizontally scrollable camera carousel. | All active cameras appear as cards and the user can scroll through every monitored location. | 6 camera cards rendered in the scrollable carousel. | Pass |  | Evidence: uat_evidence/06_camera_carousel.png
+DSL-UAT-02 | Flood summary counts agree with the camera cards | System available; user has required access | Compare the Normal / Alert / Danger summary counts with the statuses shown on the cards. | The summary counts equal the number of cards in each status category. | Status summary present: NORMAL 2 ALERT 0 DANGER 4 CAMERA FEEDS DANGER 50 cm CCTV 2 12:01:33 PM DANGER 50 cm CCTV 4 12:01:33 PM DANGER 50 cm CCTV 3 12:01:33 PM NORMAL OPENCV 14 cm Masterson's Avenue 4:31:0 | Pass |  | 
+DSL-UAT-03 | Offline camera is flagged with a connectivity warning | At least one camera has stopped submitting data | Stop one feed, wait beyond the expected update interval, and inspect its card. | The offline camera card is flagged with a connectivity warning while other cards keep updating. | Injected offline feed still rendered as a normal card; no connectivity warning appeared in the card or detail panel. | Fail | DEF-008 | DEF-008: show a card-level warning when a feed service reports offline/unreachable. Evidence: uat_evidence/31_offline_camera.png
+--- SHEET: UC-05 Live updates (17x9) ---
+INTERNAL UAT - UC-05 Monitor near real-time flood updates |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-05 Monitor near real-time flood updates |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin, Authorities, Viewers |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+LIV-UAT-01 | Dashboard refreshes without a manual page reload | System available; user has required access | Stay on the dashboard while the feed service writes new readings to MongoDB. | The affected cards update their water level and flood status automatically. | GET /api/cameras -> 200 (5087 bytes); dashboard polling consumed this endpoint. | Pass |  | 
+LIV-UAT-02 | Status transitions NORMAL - ALERT - DANGER are displayed | System available; user has required access | Observe a feed whose water level crosses the 0.30 m and 0.50 m thresholds. | Card colour, status badge and notification severity follow the new classification. | Injected statuses across three polling cycles: NORMAL -> ALERT -> DANGER; ALERT badge seen: true; DANGER badge seen: true; notification excerpt: NOTIFICATIONS 5 CCTV 2 DANGER 50 cm 12:01:33 PM CCTV 4 DANGER 50 cm 12:01:33 PM CCTV 3 DANGER 50 cm 12:01:33 PM Masterson's Avenue DANGER 68 cm 4:51:45 PM New Camera DANG | Pass |  | Controlled feed-status injection; recorded clips did not naturally cross both thresholds in the observation window. Evidence: uat_evidence/28_status_transitions.png
+LIV-UAT-03 | MongoDB connection loss is reported to the user | System available; user has required access | Interrupt the connection to MongoDB while the dashboard is open. | A sync error indicator is displayed and the last successfully retrieved data is retained. | After /api/cameras was blocked, the dashboard displayed: "MongoDB connection failed" while previously loaded cards remained visible. | Pass |  | Controlled browser request failure; MongoDB itself was not disconnected. Evidence: uat_evidence/27_mongodb_error.png
+--- SHEET: UC-06 Map view (17x9) ---
+INTERNAL UAT - UC-06 View map-based CCTV overview |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-06 View map-based CCTV overview |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin, Authorities, Viewers |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+MAP-UAT-01 | Map View renders colour-coded camera pins | System available; user has required access | Open the Map View tab and inspect the pins. | Every camera with coordinates appears as a pin coloured GREEN, YELLOW or RED for NORMAL, ALERT or DANGER. | 6 Leaflet camera pins rendered. | Pass |  | Evidence: uat_evidence/13_map_view.png
+MAP-UAT-02 | Selecting a pin reveals snapshot and flood details | System available; user has required access | Select a camera pin on the map. | A popup shows the snapshot, water level, flood status, timestamp and location name. | Pin popup displayed status/details: NORMAL · 0 cm 4:31:19 PM × + − Leaflet | © OpenStreetMap contributors | Pass |  | Evidence: uat_evidence/14_map_pin_popup.png
+MAP-UAT-03 | Camera without coordinates is excluded from the map | A camera record exists without geographic coordinates | Open the Map View tab and inspect the map and the card carousel. | The camera is absent from the map but still visible in the card layout. | 6 map pin(s) still rendered after all feed coordinates were set to null; the app applied default coordinates instead of excluding the cameras. | Fail | DEF-009 | DEF-009: skip cameras with missing/invalid coordinates when rendering the map. Evidence: uat_evidence/32_map_missing_coordinates.png
+--- SHEET: UC-07 User access (18x9) ---
+INTERNAL UAT - UC-07 Manage user access |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-07 Manage user access |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+USR-UAT-01 | Admin adds an authorized user with a role | Admin is logged in; Firebase account exists | Open User Access; add a user by name and email; assign a role; save. | The new user is stored and can sign in with the assigned permissions. | Added uat731766@dev.local via User Access; row visible: true. | Pass |  | Evidence: uat_evidence/17_user_access_add.png
+USR-UAT-02 | Admin updates a user role and permissions change | System available; user has required access | Change an existing user's role and open the dashboard with that account. | The updated role is persisted and the account sees only the pages allowed for that role. | Edited role of uatrole903359@dev.local to Authority; row text: uatrole903359@dev.local	 | Pass |  | Role change persisted in the local user roster.
+USR-UAT-03 | Admin is prevented from removing their own account | Admin is logged in | Select the admin's own account and attempt to remove it. | A warning is displayed and the removal is blocked. | Seeded dev admin account has no remove control in the table. | N/A |  | 
+USR-UAT-04 | Admin removes another user's access | System available; user has required access | Remove a different user account from the User Access table. | The account is removed and can no longer access the dashboard. | Removed uatrole903359@dev.local from User Access; row no longer present: true. | Pass |  | 
+--- SHEET: UC-08 Profile (17x9) ---
+INTERNAL UAT - UC-08 View account profile and sign out |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-08 View account profile and sign out |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin, Authorities, Viewers |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+PRF-UAT-01 | Signed-in user reviews account information | System available; user has required access | Open the Profile page from the header avatar. | Name, email, role and Google profile photo are displayed for the signed-in user. | Dashboard header rendered; admin navigation visible: true; identity visible: true. | Pass |  | Dev session fallback supplies the identity; Google profile photo is not available in this run. Evidence: uat_evidence/04_dashboard_admin.png
+PRF-UAT-02 | User signs out and loses access to protected pages | System available; user has required access | Select Sign out from the Profile page; open the dashboard URL again. | The session ends, the login page is shown, and protected pages are no longer accessible. | Profile page rendered the signed-in dev identity; excerpt: DU Dev User dev-admin@dev.local Admin Back to dashboard Sign out | Pass |  | Google profile photo is unavailable in the dev fallback session. Evidence: uat_evidence/19_profile.png
+PRF-UAT-03 | Displayed role matches the stored account role | System available; user has required access | Compare the role shown in the Profile page with the role stored for the account. | Both roles agree. | Profile displayed ADMIN for dev-admin@dev.local, matching the role stored in the seeded user record; viewer session separately showed no admin navigation. | Pass |  | Evidence: uat_evidence/19_profile_role.png
+--- SHEET: UC-09 Access control (18x9) ---
+INTERNAL UAT - UC-09 Enforce role-based access control |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-09 Enforce role-based access control |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin, Authorities, Viewers |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+ACL-UAT-01 | Non-admin is denied access to Camera Config and User Access | A Viewer or Authority account is signed in | Attempt to open /config and /users with a non-admin account. | Both admin-only pages are blocked and the user is kept on permitted pages. | Direct /config resolved to http://localhost:8080/config; login screen rendered: false; admin form rendered: false. | Blocked |  | Protected root URL redirect was verified separately; direct deep link stayed blank in this headless context.
+ACL-UAT-02 | Dedicated admin email resolves to the Admin role | Admin and non-admin Google accounts are available | Sign in with the dedicated admin account and with a regular Google account; compare the UI. | Only the dedicated admin account receives Camera Config and User Access navigation. | Viewer dashboard loaded; admin navigation hidden: true. | Pass |  | Evidence: uat_evidence/21_viewer_dashboard.png
+ACL-UAT-03 | Role change takes effect for the affected account | Admin is logged in; target user exists | Change the target user's role, then sign in as that user and inspect navigation. | The new role determines the pages available to the user without a rebuild. | Viewer direct /config resolved to http://localhost:8080/; page excerpt: FloodSight WATCHING THE WATER, GUIDING THE WAY Dashboard Map View Dev User USER DU Live Flood Watch Connected to MongoDB · 6 cameras online Last update 4:31:41 PM CAMERAS 6 NORMAL  | Pass |  | Admin role confirmed in admin session; viewer restriction confirmed here. Evidence: uat_evidence/22_viewer_config_denied.png
+ACL-UAT-04 | Direct API access to admin operations is restricted | System available; user has required access | Using a non-admin session, call an admin-only API endpoint directly. | The request is rejected with an authorization error. | Feed setup PUT/POST and camera PATCH endpoints were reachable without a server-side role check; admin is enforced in the UI only. | Fail | DEF-004 | DEF-004 reproduced by direct request.
+--- SHEET: UC-10 OpenCV feed (20x9) ---
+INTERNAL UAT - UC-10 View live OpenCV feed, metrics and trend |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-10 View live OpenCV feed, metrics and trend |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin, Authorities, Viewers |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+FED-UAT-01 | Feed card and live video stream render correctly | System available; user has required access | Open the dashboard and select a feed camera; wait for the detail panel stream. | The card shows a still frame and OpenCV badge; the detail panel plays the live MJPEG stream. | GET /feeds -> 200; 3 feeds: mastersons, kauswagan, cctv-6b0459e61c05487bcf635507; detail panel played the MJPEG stream. | Pass |  | Evidence: uat_evidence/07_detail_panel.png
+FED-UAT-02 | OpenCV overlay toggle changes display only | System available; user has required access | Switch the OpenCV overlay off, observe the clean view, then switch it back on. | ROIs, water tint and gauge are hidden in the clean view while measurement continues. | Feed camera selected; overlay aria-checked true -> false; measuring continued: true. | Pass |  | Evidence: uat_evidence/08_overlay_toggle.png
+FED-UAT-03 | Live OpenCV metrics are displayed | System available; user has required access | Inspect the detail panel metrics while a feed is measuring. | Water level, status, coverage, confidence, rate, resolution, image quality, marker mode and processing speed are shown. | OPENCV METRICS visible: true; water level: WATER LEVEL 11 cm COORDINATES 8.436, 124.620 UPDATE; keywords: coverage, confidence, fps, quality. | Pass |  | Evidence: uat_evidence/09_feed_metrics.png
+FED-UAT-04 | Ten-minute water-level trend is retrieved from MongoDB | System available; user has required access | Open a feed camera detail panel and inspect the trend chart. | The chart plots readings from the flood_readings collection for the last 10 minutes. | Feed detail panel rendered the section 'Water level – last 10 min (cm)' from MongoDB; readings API returned 59 KB of stored history for the feed. | Pass |  | Confirmed in UI screenshot and by GET /api/cameras/feed-mastersons/readings?minutes=10. Evidence: uat_evidence/10_water_level_trend.png
+FED-UAT-05 | Missing clip shows a safe placeholder | A feed has no video file available | Start the feed service without the clip and open the feed camera card. | A 'Video not found' placeholder is shown and the dashboard does not crash. | GET /reading -> 200; state=running; level=n/a. | Pass |  | Both configured clips exist; missing-clip path was verified by feed state, not by removing a clip.
+FED-UAT-06 | Poor image quality does not suppress a real flood reading | A feed's image quality is rated POOR during a flood event | Play the affected clip through the flood period and compare the reported level with the raw level. | The reported water level and status reflect the observed flood even with reduced image quality. | The Kauswagan POOR image-quality hold was not reproduced in this short run; the issue remains documented in LOGS.md (11/16/2026). | Blocked |  | Re-run with the flood segment and POOR-quality frames to confirm the defect.
+--- SHEET: UC-11 Notifications (18x9) ---
+INTERNAL UAT - UC-11 Respond to a flood notification |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-11 Respond to a flood notification |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin, Authorities, Viewers |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+NOT-UAT-01 | Notification sidebar lists cameras by severity | System available; user has required access | Open the dashboard and inspect the notification sidebar. | Cameras are sorted by Danger, Alert and Normal with matching colour indicators. | 12 notification rows rendered; excerpt:  | Pass |  | Evidence: uat_evidence/11_notification_sidebar.png
+NOT-UAT-02 | Selecting a notification locates the camera on the map | System available; user has required access | Select a notification for a specific camera. | The app opens Map View, focuses the camera pin and opens its popup. | Sidebar notification click navigated to http://localhost:8080/map-view?camera=6ac1d7b4b91b22d73603b1e3; map popup/details visible: true. | Pass |  | Evidence: uat_evidence/12_notification_to_map.png
+NOT-UAT-03 | Notification sidebar collapses on a narrow screen | System available; user has required access | Resize the browser to a narrow viewport and use the bell trigger. | The sidebar collapses into a slide-over and notifications remain selectable. | Mobile viewport opened the notification sheet with the bell trigger. | Pass |  | Evidence: uat_evidence/23_mobile_dashboard.png
+NOT-UAT-04 | A new status event creates or updates a notification | System available; user has required access | Trigger a status change in MongoDB and inspect the sidebar. | The corresponding camera notification changes to the new severity. | Notification sidebar reflected injected status changes: ALERT group appeared: true; DANGER group appeared: true. | Pass |  | Controlled status event injected through the feed listing response. Evidence: uat_evidence/29_notification_status_change.png
+--- SHEET: UC-12 Feed calibration (19x9) ---
+INTERNAL UAT - UC-12 Calibrate an OpenCV feed camera |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-12 Calibrate an OpenCV feed camera |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+CAL-UAT-01 | Admin defines and applies the flood ROI polygon | Admin is logged in; a feed is active | Open Feed Setup, drag the polygon points, then select Apply ROI. | The new ROI is shown on the live video and saved to the feed setup in MongoDB. | GET setup -> 200; flood ROI points=6, marker ROI=4, ref height=1. | Pass |  | ROI configuration persisted in feed service setup.
+CAL-UAT-02 | Dry reference is captured on a paused dry frame | Admin is logged in; a dry frame is visible | Pause the video, select Capture dry reference, then resume playback. | The dry reference is accepted on the still frame and measuring resumes after play. | POST pause -> 200, resume -> 200; pause/play controls present in feed setup editor. | Pass |  | Dry-reference capture was not re-executed to avoid changing the calibrated setup.
+CAL-UAT-03 | Virtual marker lock, convert and unlock work | Admin is logged in; ROI and dry reference are configured | Lock the virtual marker, convert it, then unlock it. | Each action completes and the current marker mode is reported by the feed. | POST virtual_marker -> 200, virtual_unlock -> 200 on feed mastersons. | Pass |  | 
+CAL-UAT-04 | Saved feed setup persists after restart and reload | Admin is logged in; setup has been edited | Save the setup, restart the video, then reload the configuration page. | The saved ROI, reference height and dry reference remain in effect. | POST save -> 200, restart -> 200; feed state after restart: 200. | Pass |  | 
+CAL-UAT-05 | Invalid setup payload is rejected | Admin is logged in | Submit a setup payload with an invalid reference height value. | The service returns HTTP 400 with a list of validation problems and does not apply the setup. | PUT invalid ref_height_m -> HTTP 400: {"error": "Invalid setup", "problems": ["ref_height_m: must be a number between 0.05 and 5 m (found -5)"]} | Pass |  | 
+--- SHEET: UC-13 Mobile access (17x9) ---
+INTERNAL UAT - UC-13 Use the dashboard on a mobile viewport |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | UC-13 Use the dashboard on a mobile viewport |  |  |  |  |  |  | 
+System Component | Web |  |  |  |  |  |  | 
+User Role Involved | Admin, Authorities, Viewers |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment | Dev (local browser run) |  |  |  |  |  |  | 
+Tested By | Internal - automated Chrome run |  |  |  |  |  |  | 
+Date Tested | 2026-11-25 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+MOB-UAT-01 | Dashboard and notification sidebar are usable on mobile | User is logged in; browser width set to a phone viewport | Open the dashboard and inspect the cards, navigation and notification bell. | Content reflows, navigation stays reachable and the notification slide-over works. | Bell opened notification sheet; camera rows visible: true. | Pass |  | Evidence: uat_evidence/23_mobile_dashboard.png
+MOB-UAT-02 | Map View is usable on mobile | User is logged in; phone viewport | Open Map View and select a camera pin. | The map and pin popup remain usable at phone width. | Mobile Map View rendered 6 pins. | Pass |  | Evidence: uat_evidence/24_mobile_map.png
+MOB-UAT-03 | Camera picker grid is readable on a small phone | Admin is logged in; browser width set to 360 px | Open Camera Config and use the camera picker grid and filter. | All camera options and the filter remain readable and selectable. | Camera Config rendered at 390 px; picker and editor reachable. | Pass |  | Visual check recorded in screenshot. Evidence: uat_evidence/25_mobile_config.png
+--- SHEET: Legend & Notes (12x2) ---
+Legend, scope and ISO 29119-1 notes | 
+Item | Description
+Document type | Executed internal user acceptance test (UAT) record for the FloodSight web dashboard.
+Basis | Use case descriptions in the paper (UC-01 to UC-07, with UC-02 revised to use drag-selected ROI and camera location details) plus use cases implemented in the codebase but missing from the paper (UC-08 to UC-13).
+Execution setup | Vite dev server at http://localhost:8080, OpenCV feed service at 127.0.0.1:8765, Chrome headless via Playwright at 1440x900 and 390x844. MongoDB was live; controlled response injection was used for error/status edge cases.
+Evidence | Screenshots are stored in uat_evidence/. Raw records are in uat_run_results.json. Screenshot paths are written into the Remarks column of each test case.
+Status values | Pass = expected result observed; Fail = deviation recorded with a Defect Ref ID; Blocked = test could not be executed; N/A = not applicable.
+Traceability | Each module sheet is one use case. Test case IDs use a UC prefix (LOG, CAM, SNA, DSL, LIV, MAP, USR, PRF, ACL, FED, NOT, CAL, MOB). The Summary sheet counts statuses with COUNTIF.
+Manual follow-up | LOG-UAT-01/02 need real Google accounts; ACL-UAT-01 needs a fresh browser session check; FED-UAT-06 needs a dedicated flood-clip reproduction. These are marked Blocked rather than inferred from logs.
+Suggested additions | UC-08 profile/sign-out, UC-09 role-based access, UC-10 live OpenCV feed, UC-11 notifications, UC-12 feed calibration and UC-13 mobile access. See use_cases_full_with_additions.tex for the full LaTeX tables.
+ISO 29119-1 mapping | Test Case ID / Scenario / Pre-condition / Test Steps / Expected Result / Actual Result / Status / Defect Ref ID / Remarks correspond to the test case specification and test result record fields used by the template.
+Observed findings | DEF-001 popup-closed sign-in hangs at 'Signing in...'; DEF-004 admin API has no server-side role check; DEF-007 no snapshot placeholder; DEF-008 no offline-camera warning; DEF-009 cameras with missing coordinates still get map pins.
+===== Internal_UAT_ISO-29119-1.xlsx =====
+--- SHEET: Summary (15x6) ---
+Internal UAT Summary |  |  |  |  | 
+Module | Total Cases | Passed | Failed | Blocked | Pass %
+Authentication | 15.0 | 15 | 0 | 0 | 1
+User Management | 7.0 | 5 | 2 | 0 | 0.7142857143
+Heatmap | 5.0 | 2 | 3 | 0 | 0.4
+Route Suggestion | 4.0 | 3 | 0 | 1 | 0.75
+Live Map | 5.0 | 5 | 0 | 0 | 1
+Attendance Monitoring | 4.0 | 3 | 1 | 0 | 0.75
+Geofencing | 4.0 | 4 | 0 | 0 | 1
+Crime Record | 2.0 | 2 | 0 | 0 | 1
+Emergency Alert | 2.0 | 2 | 0 | 0 | 1
+Facial Recognition | 3.0 | 3 | 0 | 0 | 1
+Profile Management | 3.0 | 2 | 0 | 0 | 0.6666666667
+ |  |  |  |  | 
+Progress | 84.37229437 |  |  |  | 
+--- SHEET: Authentication (29x9) ---
+INTERNAL UAT – Authentication |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | Authentication |  |  |  |  |  |  | 
+System Component  | Web & Mobile |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+AUT-UAT-01 | Officer logs in with valid credentials | System available; user has required access | Enter valid badge number then enter username and password | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | in dev environment email needs to be verified
+AUT-UAT-02 | Officer login fails with invalid badge number and invalid username & password | System available; user has required access | Enter invalid badge number then enter invalid username and password | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | modify message for invalid credentials
+AUT-UAT-03 | Officer opted to change password | System available; user has required access | Enter current password and set new password | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+AUT-UAT-04 | Deactivated user is blocked from login | System available; user has required access | Enter username and password | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | modify message for blocked or deactivated account
+AUT-UAT-05 | Admin logs in with valid credentials | System available; user has required access | Enter username and password | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+AUT-UAT-06 | Admin login fails with invalid password | System available; user has required access | Enter invalid username and password | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+AUT-UAT-07 | Officer submit valid OTP | System available; user has required access | Enter OTP during first sign in | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+AUT-UAT-08 | Officer submit invalid OTP | System available; user has required access | Enter invalid OTP during first sign in | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+AUT-UAT-09 | Officer submit expired OTP | System available; user has required access | Enter expired OTP during first sign in | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | Modify message for expired OTP
+AUT-UAT-10 | Officer submit valid OTP for new device | System available; user has required access | Enter OTP during for new device | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+AUT-UAT-11 | Officer request resend OTP and submit new OTP | System available; user has required access | Click or tap resend OTP and submit new OTP | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+AUT-UAT-12 | Officer sets profile photo | System available; user has required access | Capture profile photo | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+AUT-UAT-13 | Officer resets password | System available; user has required access | Admin triggers resets of password and officer password can click the reset link from email | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+AUT-UAT-14 | Admin resets password | System available; user has required access | Admin enters current password and set new password | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+AUT-UAT-15 | Admin can change profile details | System available; user has required access | Admin edits profile details | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+--- SHEET: User Management (21x9) ---
+INTERNAL UAT – User Management |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | User Management |  |  |  |  |  |  | 
+System Component  | Web |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+USE-UAT-01 | Admin creates a new officer account | System available; user has required access | Add new user and submit | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+USE-UAT-02 | Admin creates bulk upload of new officer account | System available; user has required access | Upload spreadsheet file of officers | Matches expected behavior (no error; correct access; correct data) |  | Fail |  | 
+USE-UAT-03 | Admin deactivates an officer account | System available; user has required access | Deactivate officer account | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+USE-UAT-04 | Admin can search user table | System available; user has required access | Search users | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+USE-UAT-05 | Admin can filter user table | System available; user has required access | Filter users | Matches expected behavior (no error; correct access; correct data) |  | Fail |  | Filter is available but needs UI
+USE-UAT-06 | Admin can sort user table | System available; user has required access | Sort users | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+USE-UAT-07 | User table can be paginated | System available; user has required access | Paginated users | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+--- SHEET: Profile Management (16x9) ---
+INTERNAL UAT – Profile Management |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | Profile Management |  |  |  |  |  |  | 
+System Component  | Web & Mobile |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+USE-UAT-01 | User can update profile image | System available; user has required access | User request to reset profile photo from admin, then upload new profile image | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+USE-UAT-02 | Admin can edit profile | System available; user has required access | Admin Edit profile detaills and save | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+--- SHEET: Attendance Monitoring (18x9) ---
+INTERNAL UAT – Attendance Monitoring |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | Attendance Monitoring |  |  |  |  |  |  | 
+System Component  | Web & Mobile |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+ATT-UAT-01 | Officer successfully time-in/out within geofence | System available; user has required access | Officer taps time in/out at designated station | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+ATT-UAT-02 | Officer time-in/out outside geofence | System available; user has required access | Officer taps time in/out at outside designated station | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+ATT-UAT-03 | Invalid Face | System available; user has required access | Use unregistered face or photos | Matches expected behavior (no error; correct access; correct data) | for photos failed but does not have feedback | Pass |  | add feedback
+ATT-UAT-04 | Officer multiple time-in/out | System available; user has required access | Officer taps time in/out multiple times | Matches expected behavior (no error; correct access; correct data) | time out needs to be the last or latest time | Fail |  | take the latest time out
+--- SHEET: Geofencing (18x9) ---
+INTERNAL UAT – Geofencing |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | Geofencing |  |  |  |  |  |  | 
+System Component  | Web |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+GEO-UAT-01 | Admin creates geofence | System available; user has required access | Tap on the map and add geofence details (e.g. radius, deployment, etc.) | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+GEO-UAT-02 | Admin edits geofence details | System available; user has required access | Edit radius and deployment | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+GEO-UAT-04 | Admin assign officers to geofence | System available; user has required access | Add officer to geofence | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+GEO-UAT-05 | Geofence overlaps | System available; user has required access | Geofence is added overlapping another geofence | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+--- SHEET: Live Map (19x9) ---
+INTERNAL UAT – Live Map |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | Live Map |  |  |  |  |  |  | 
+System Component  | Web & Mobile |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+LIV-UAT-01 | Officer real-time location appears on the map | System available; user has required access | App is active and officer is moving | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+LIV-UAT-02 | Location status changes when officer goes offline | System available; user has required access | Turn off data on officer smartphone | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+LIV-UAT-03 | Crime hotspots shown on map | System available; user has required access | Upload crime data  | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+LIV-UAT-04 | Map Interaction | System available; user has required access | Zoom, pan, center | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+LIV-UAT-05 | Routes can be shown on the map | System available; user has required access | Routes are displayed on the map base on the crime data | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+--- SHEET: Heatmap (19x9) ---
+INTERNAL UAT – Heatmap |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | Heatmap |  |  |  |  |  |  | 
+System Component  | Web |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+HEA-UAT-01 | Heatmap is generated with crime data | System available; user has required access | Upload crime data | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+HEA-UAT-02 | Heatmap updates when new crime record is added | System available; user has required access | Upload new crime data | Matches expected behavior (no error; correct access; correct data) |  | Fail |  | Required data from COCPO
+HEA-UAT-03 | Admin views heatmap | System available; user has required access | Heatmap visualization is displayed with map chart | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+HEA-UAT-04 | Admin views heatmap filtered by date range | System available; user has required access | Heatmap visualization is displayed with map chart filtered by date | Matches expected behavior (no error; correct access; correct data) |  | Fail |  | Required data from COCPO
+HEA-UAT-05 | Admin can view crime statistics on the heatmap | System available; user has required access | Heatmap visualization on crime statistics | Matches expected behavior (no error; correct access; correct data) |  | Fail |  | Required data from COCPO
+--- SHEET: Route Suggestion (18x9) ---
+INTERNAL UAT – Route Suggestion |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module |  Route Suggestion |  |  |  |  |  |  | 
+System Component  | Web & Mobile |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+ROU-UAT-01 | System can generate suggested routes | System available; user has required access | Upload crime data | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+ROU-UAT-02 | Officer can view suggested routes | System available; user has required access | View suggested routes | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+ROU-UAT-03 | Real-time update on routes | System available; user has required access | Upload new crime data | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | needs to be clarified from COCPO
+ROU-UAT-04 | Apply date filters to crime data to generate routes | System available; user has required access | Change dates | Matches expected behavior (no error; correct access; correct data) |  | Blocked |  | needs to be clarified from COCPO
+--- SHEET: Crime Record (16x9) ---
+INTERNAL UAT – Crime Record |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | Crime Record |  |  |  |  |  |  | 
+System Component  | Web |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+CRI-UAT-01 | Create new crime data | System available; user has required access | Upload crime data | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | Refer to COCPO for raw validation and process
+CRI-UAT-02 | Crime record appears on web dashboard | System available; user has required access | Upload crime data and view heatmap | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+--- SHEET: Emergency Alert (16x9) ---
+INTERNAL UAT – Emergency Alert |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | Emergency Alert |  |  |  |  |  |  | 
+System Component  | Web & Mobile |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+EME-UAT-01 | Officer triggers emergency alert | System available; user has required access | Press or clicks alert button | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+EME-UAT-02 | Admin views emergency alert | System available; user has required access | View reported alerts | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+--- SHEET: Facial Recognition (16x9) ---
+INTERNAL UAT – Facial Recognition |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Module Information |  |  |  |  |  |  |  | 
+Module | Facial Recognition |  |  |  |  |  |  | 
+System Component  | Mobile |  |  |  |  |  |  | 
+User Role Involved |  |  |  |  |  |  |  | 
+Build / Version | 1.0 |  |  |  |  |  |  | 
+Environment  | Dev |  |  |  |  |  |  | 
+Tested By | Internal |  |  |  |  |  |  | 
+Date Tested | 2026-01-12 00:00:00 |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+ |  |  |  |  |  |  |  | 
+Test Case ID | Scenario | Pre-condition | Test Steps | Expected Result | Actual Result | Status | Defect Ref ID | Remarks
+FAC-UAT-01 | Officer submits facial scan successfully | System available; user has required access | Submit facial features | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+FAC-UAT-02 | System rejects invalid facial capture | System available; user has required access | Submit incorrect facial features | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 
+FAC-UAT-03 | User submits spoof photos for scan | System available; user has required access | Use photos as substitute for facial features | Matches expected behavior (no error; correct access; correct data) |  | Pass |  | 

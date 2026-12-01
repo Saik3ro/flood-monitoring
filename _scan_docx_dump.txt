@@ -1,0 +1,1177 @@
+Heavy
+Medium
+Light
+\
+OPENCV
+1st test 5.5cm/0.55m
+Actual Measurement
+Physical marker
+Virtual
+2nd test 10cm/0.10m
+Actual
+Physical
+Virtual
+3rd test 12.5/0.125m
+Actual
+Physical
+Virtual
+4th test 15.5cm/0.155m
+Actual
+Physical
+Virtual
+Web opencv test
+0.00 m
+Normal Classification and web response
+{
+  "camera_id": "6b0459e61c05487bcf635507",
+  "feed_id": "cctv-6b0459e61c05487bcf635507",
+  "location_label": "New Camera",
+  "capture_id": "cctv-6b0459e61c05487bcf635507_20261123T200726341914Z",
+  "timestamp": "2026-11-23T20:07:26.341914+00:00",
+  "trigger": "interval",
+  "event": null,
+  "video_t_s": 599.49,
+  "loop_index": 0,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "FLOODED",
+  "water_level_m": 0.193,
+  "raw_level_m": 0.193,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.0,
+  "above_range": false,
+  "flood_detected": true,
+  "flood_coverage_pct": 30.9,
+  "flood_water_pct": 30.9,
+  "road_change_pct": 73.4,
+  "obstruction_at_marker": false,
+  "motion_ratio": 0.0,
+  "confidence": 0.953,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 0.63,
+  "image_quality": {
+    "score": 0.999,
+    "mode": "GOOD",
+    "lighting": "day",
+    "conditions": [
+      "CAMERA-SHAKE"
+    ]
+  },
+  "fps": 20.3,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 0.884,
+  "accuracy_inputs": {
+    "water_ratio": 0.309,
+    "reference_ratio": 0.309,
+    "water_level_m": 0.193,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 3.776,
+    "tprocessing_ms": 40.58,
+    "thsv_classification_ms": 40.26,
+    "tkalman_ms": 0.159,
+    "tsnapshot_ms": 20.442,
+    "tdb_write_ms": 56.61,
+    "tsync_ms": 0.142,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 122.652
+  },
+  "snapshot": {
+    "file": "feed-service/captures/cctv-6b0459e61c05487bcf635507/cctv-6b0459e61c05487bcf635507_20261123T200726341914Z.jpg",
+    "processed_file": "feed-service/captures/cctv-6b0459e61c05487bcf635507/cctv-6b0459e61c05487bcf635507_20261123T200726341914Z_processed.jpg",
+    "json_file": "feed-service/captures/cctv-6b0459e61c05487bcf635507/cctv-6b0459e61c05487bcf635507_20261123T200726341914Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+Mobile response
+{
+  "_id": {
+    "$oid": "6b049cff233574576ef17c86"
+  },
+  "timestamp": "2026-11-23T20:07:25.832158Z",
+  "platform": "android",
+  "origin": {
+    "lat": 8.4602599,
+    "lng": 124.6406662
+  },
+  "destination": {
+    "lat": 8.51251289162964,
+    "lng": 124.62283800118956
+  },
+  "routeFound": true,
+  "isReroute": true,
+  "timingsMs": {
+    "dbFetch": 119.844,
+    "overpassFetch": 2590.07,
+    "osrmFetch": 834.095,
+    "detourSearch": 1.119,
+    "valhallaFetch": 779.29,
+    "graphConstruction": 9.591,
+    "dijkstra": 1.188,
+    "pathGeneration": 4335.961,
+    "unaccounted": 0.764
+  },
+  "metrics": {
+    "dangerZoneAvoidanceRate": 100,
+    "alertZonePreferenceScore": 100,
+    "legalRouteComplianceRate": 100,
+    "rerouteAccuracy": 100,
+    "rerouteTriggerLatencyMs": 4486,
+    "multiFeedOverheadMsPerFeed": 0.329,
+    "activeFeedCount": 6
+  },
+  "checks": {
+    "graphConstructionPass": true,
+    "pathGenerationPass": false,
+    "dangerAvoidancePass": true,
+    "alertPreferencePass": true,
+    "legalCompliancePass": true,
+    "illegalDetourPass": true,
+    "rerouteLatencyPass": false,
+    "rerouteAccuracyPass": true,
+    "multiFeedOverheadPass": true
+  },
+  "route": {
+    "distanceKm": 7.756248037686935,
+    "etaText": "37 min",
+    "nodeSequence": [
+    ],
+    "illegalDetours": 0
+  },
+  "session": {
+    "totalRouteRequests": 214,
+    "dangerFreeCount": 214,
+    "alertPreferenceCases": 0,
+    "alertPreferenceSuccesses": 0,
+    "legalComplianceChecks": 214,
+    "legalComplianceSuccesses": 214,
+    "rerouteEvents": 213,
+    "rerouteAccurateCount": 213
+  },
+  "flags": {
+    "dangerFreeRoute": true,
+    "alertPreferenceApplicable": false,
+    "normalChosenWhenBothExist": true,
+    "allSegmentsLegal": true
+  },
+  "receivedAt": {
+    "$date": "2026-11-23T20:07:27.197Z"
+  },
+  "receivedBy": "floodsight-backend"
+{
+  "camera_id": "6b0459e61c05487bcf635507",
+  "feed_id": "cctv-6b0459e61c05487bcf635507",
+  "location_label": "New Camera",
+  "capture_id": "cctv-6b0459e61c05487bcf635507_20261123T200805421657Z",
+  "timestamp": "2026-11-23T20:08:05.421657+00:00",
+  "trigger": "interval",
+  "event": null,
+  "video_t_s": 638.57,
+  "loop_index": 0,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "FLOODED",
+  "water_level_m": 0.378,
+  "raw_level_m": 0.378,
+  "status": "ALERT",
+  "rate_m_per_min": 0.0,
+  "above_range": false,
+  "flood_detected": true,
+  "flood_coverage_pct": 32.0,
+  "flood_water_pct": 32.0,
+  "road_change_pct": 76.0,
+  "obstruction_at_marker": false,
+  "motion_ratio": 0.0,
+  "confidence": 0.955,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 0.62,
+  "image_quality": {
+    "score": 0.999,
+    "mode": "GOOD",
+    "lighting": "day",
+    "conditions": [
+      "CAMERA-SHAKE"
+    ]
+  },
+  "fps": 19.2,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 0.942,
+  "accuracy_inputs": {
+    "water_ratio": 0.32,
+    "reference_ratio": 0.32,
+    "water_level_m": 0.378,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 4.127,
+    "tprocessing_ms": 53.301,
+    "thsv_classification_ms": 53.057,
+    "tkalman_ms": 0.106,
+    "tsnapshot_ms": 19.815,
+    "tdb_write_ms": 62.939,
+    "tsync_ms": 0.273,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 141.767
+  },
+  "snapshot": {
+    "file": "feed-service/captures/cctv-6b0459e61c05487bcf635507/cctv-6b0459e61c05487bcf635507_20261123T200805421657Z.jpg",
+    "processed_file": "feed-service/captures/cctv-6b0459e61c05487bcf635507/cctv-6b0459e61c05487bcf635507_20261123T200805421657Z_processed.jpg",
+    "json_file": "feed-service/captures/cctv-6b0459e61c05487bcf635507/cctv-6b0459e61c05487bcf635507_20261123T200805421657Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+ "_id": {
+    "$oid": "6b049d25233574576ef17c8d"
+  },
+  "timestamp": "2026-11-23T20:08:03.702311Z",
+  "platform": "android",
+  "origin": {
+    "lat": 8.4602264,
+    "lng": 124.6406537
+  },
+  "destination": {
+    "lat": 8.51251289162964,
+    "lng": 124.62283800118956
+  },
+  "routeFound": true,
+  "isReroute": true,
+  "timingsMs": {
+    "dbFetch": 124.599,
+    "overpassFetch": 0.758,
+    "osrmFetch": 924.354,
+    "detourSearch": 5380.33,
+    "valhallaFetch": 761.71,
+    "graphConstruction": 36.69,
+    "dijkstra": 1.722,
+    "pathGeneration": 7231.216,
+    "unaccounted": 1.053
+  },
+  "metrics": {
+    "dangerZoneAvoidanceRate": 100,
+    "alertZonePreferenceScore": 100,
+    "legalRouteComplianceRate": 100,
+    "rerouteAccuracy": 100,
+    "rerouteTriggerLatencyMs": 7356,
+    "multiFeedOverheadMsPerFeed": 0.8993333333333333,
+    "activeFeedCount": 6
+  },
+  "checks": {
+    "graphConstructionPass": true,
+    "pathGenerationPass": false,
+    "dangerAvoidancePass": true,
+    "alertPreferencePass": true,
+    "legalCompliancePass": true,
+    "illegalDetourPass": true,
+    "rerouteLatencyPass": false,
+    "rerouteAccuracyPass": true,
+    "multiFeedOverheadPass": true
+  },
+  "route": {
+    "distanceKm": 8.684528866268131,
+    "etaText": "41 min",
+    "nodeSequence": [    ],
+    "illegalDetours": 0
+  },
+  "session": {
+    "totalRouteRequests": 221,
+    "dangerFreeCount": 221,
+    "alertPreferenceCases": 0,
+    "alertPreferenceSuccesses": 0,
+    "legalComplianceChecks": 221,
+    "legalComplianceSuccesses": 221,
+    "rerouteEvents": 220,
+    "rerouteAccurateCount": 220
+  },
+  "flags": {
+    "dangerFreeRoute": true,
+    "alertPreferenceApplicable": false,
+    "normalChosenWhenBothExist": true,
+    "allSegmentsLegal": true
+  },
+  "receivedAt": {
+    "$date": "2026-11-23T20:08:05.062Z"
+  },
+  "receivedBy": "floodsight-backend"
+{
+  "camera_id": "6b0459e61c05487bcf635507",
+  "feed_id": "cctv-6b0459e61c05487bcf635507",
+  "location_label": "New Camera",
+  "capture_id": "cctv-6b0459e61c05487bcf635507_20261123T200826163974Z",
+  "timestamp": "2026-11-23T20:08:26.163974+00:00",
+  "trigger": "event",
+  "event": "OBSTRUCTION CLEARED",
+  "video_t_s": 659.32,
+  "loop_index": 0,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "FLOODED",
+  "water_level_m": 0.65,
+  "raw_level_m": 0.65,
+  "status": "DANGER",
+  "rate_m_per_min": 0.0,
+  "above_range": false,
+  "flood_detected": true,
+  "flood_coverage_pct": 27.9,
+  "flood_water_pct": 27.9,
+  "road_change_pct": 76.4,
+  "obstruction_at_marker": false,
+  "motion_ratio": 0.0,
+  "confidence": 0.948,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 0.61,
+  "image_quality": {
+    "score": 0.998,
+    "mode": "GOOD",
+    "lighting": "day",
+    "conditions": [
+      "CAMERA-SHAKE"
+    ]
+  },
+  "fps": 17.7,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 0.629,
+  "accuracy_inputs": {
+    "water_ratio": 0.279,
+    "reference_ratio": 0.279,
+    "water_level_m": 0.65,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 1.838,
+    "tprocessing_ms": 46.86,
+    "thsv_classification_ms": 46.669,
+    "tkalman_ms": 0.09,
+    "tsnapshot_ms": 13.642,
+    "tdb_write_ms": 56.203,
+    "tsync_ms": 0.124,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 119.618
+  },
+  "snapshot": {
+    "file": "feed-service/captures/cctv-6b0459e61c05487bcf635507/cctv-6b0459e61c05487bcf635507_20261123T200826163974Z.jpg",
+    "processed_file": "feed-service/captures/cctv-6b0459e61c05487bcf635507/cctv-6b0459e61c05487bcf635507_20261123T200826163974Z_processed.jpg",
+    "json_file": "feed-service/captures/cctv-6b0459e61c05487bcf635507/cctv-6b0459e61c05487bcf635507_20261123T200826163974Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+  "_id": {
+    "$oid": "6b049d39233574576ef17c8f"
+  },
+  "timestamp": "2026-11-23T20:08:23.963676Z",
+  "platform": "android",
+  "origin": {
+    "lat": 8.4602359,
+    "lng": 124.6406427
+  },
+  "destination": {
+    "lat": 8.51251289162964,
+    "lng": 124.62283800118956
+  },
+  "routeFound": true,
+  "isReroute": true,
+  "timingsMs": {
+    "dbFetch": 121.587,
+    "overpassFetch": 0.343,
+    "osrmFetch": 974.208,
+    "detourSearch": 5482.688,
+    "valhallaFetch": 866.335,
+    "graphConstruction": 45.861,
+    "dijkstra": 1.5,
+    "pathGeneration": 7493.343,
+    "unaccounted": 0.821
+  },
+  "metrics": {
+    "dangerZoneAvoidanceRate": 100,
+    "alertZonePreferenceScore": 100,
+    "legalRouteComplianceRate": 100,
+    "rerouteAccuracy": 100,
+    "rerouteTriggerLatencyMs": 7617,
+    "multiFeedOverheadMsPerFeed": 0.7496666666666667,
+    "activeFeedCount": 6
+  },
+  "checks": {
+    "graphConstructionPass": true,
+    "pathGenerationPass": false,
+    "dangerAvoidancePass": true,
+    "alertPreferencePass": true,
+    "legalCompliancePass": true,
+    "illegalDetourPass": true,
+    "rerouteLatencyPass": false,
+    "rerouteAccuracyPass": true,
+    "multiFeedOverheadPass": true
+  },
+  "route": {
+    "distanceKm": 8.683749280443752,
+    "etaText": "41 min",
+    "nodeSequence": [
+    ],
+    "illegalDetours": 0
+  },
+  "session": {
+    "totalRouteRequests": 223,
+    "dangerFreeCount": 223,
+    "alertPreferenceCases": 0,
+    "alertPreferenceSuccesses": 0,
+    "legalComplianceChecks": 223,
+    "legalComplianceSuccesses": 223,
+    "rerouteEvents": 222,
+    "rerouteAccurateCount": 222
+  },
+  "flags": {
+    "dangerFreeRoute": true,
+    "alertPreferenceApplicable": false,
+    "normalChosenWhenBothExist": true,
+    "allSegmentsLegal": true
+  },
+  "receivedAt": {
+    "$date": "2026-11-23T20:08:25.316Z"
+  },
+  "receivedBy": "floodsight-backend"
+Actual test
+Kauswagan in 2min video
+physical
+{
+  "camera_id": "feed-kauswagan",
+  "feed_id": "kauswagan",
+  "location_label": "Kauswagan Highway",
+  "capture_id": "kauswagan_20261123T162023150876Z",
+  "timestamp": "2026-11-23T16:20:23.150876+00:00",
+  "trigger": "event",
+  "event": "ROAD DRY",
+  "video_t_s": 0.07,
+  "loop_index": 8,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "DRY",
+  "water_level_m": 0.0,
+  "raw_level_m": 0.0,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.0,
+  "above_range": false,
+  "flood_detected": false,
+  "flood_coverage_pct": 0.0,
+  "confidence": 0.69,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 2.86,
+  "image_quality": {
+    "score": 0.823,
+    "mode": "GOOD",
+    "lighting": "day",
+    "conditions": []
+  },
+  "fps": 8.1,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 1.0,
+  "accuracy_inputs": {
+    "water_ratio": 0.0,
+    "reference_ratio": 0.0,
+    "water_level_m": 0.0,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 7.991,
+    "tprocessing_ms": 63.314,
+    "thsv_classification_ms": 63.168,
+    "tkalman_ms": 0.064,
+    "tsnapshot_ms": 20.771,
+    "tdb_write_ms": 67.181,
+    "tsync_ms": 0.242,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 160.971
+  },
+  "snapshot": {
+    "file": "feed-service/captures/kauswagan/kauswagan_20261123T162023150876Z.jpg",
+    "processed_file": "feed-service/captures/kauswagan/kauswagan_20261123T162023150876Z_processed.jpg",
+    "json_file": "feed-service/captures/kauswagan/kauswagan_20261123T162023150876Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+Virtual and dry
+{
+  "camera_id": "feed-kauswagan",
+  "feed_id": "kauswagan",
+  "location_label": "Kauswagan Highway",
+  "capture_id": "kauswagan_20261123T162049050731Z",
+  "timestamp": "2026-11-23T16:20:49.050731+00:00",
+  "trigger": "event",
+  "event": "ROAD WET",
+  "video_t_s": 25.89,
+  "loop_index": 8,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "WET",
+  "water_level_m": 0.0,
+  "raw_level_m": 0.0,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.0,
+  "above_range": false,
+  "flood_detected": false,
+  "flood_coverage_pct": 0.0,
+  "confidence": 0.749,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 2.86,
+  "image_quality": {
+    "score": 0.576,
+    "mode": "FAIR",
+    "lighting": "day",
+    "conditions": [
+      "HAZE/SMOKE"
+    ]
+  },
+  "fps": 9.3,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 1.0,
+  "accuracy_inputs": {
+    "water_ratio": 0.0,
+    "reference_ratio": 0.0,
+    "water_level_m": 0.0,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 2.802,
+    "tprocessing_ms": 81.227,
+    "thsv_classification_ms": 81.054,
+    "tkalman_ms": 0.091,
+    "tsnapshot_ms": 32.875,
+    "tdb_write_ms": 66.654,
+    "tsync_ms": 0.1,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 184.661
+  },
+  "snapshot": {
+    "file": "feed-service/captures/kauswagan/kauswagan_20261123T162049050731Z.jpg",
+    "processed_file": "feed-service/captures/kauswagan/kauswagan_20261123T162049050731Z_processed.jpg",
+    "json_file": "feed-service/captures/kauswagan/kauswagan_20261123T162049050731Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+Flooded vtual
+{
+  "camera_id": "feed-kauswagan",
+  "feed_id": "kauswagan",
+  "location_label": "Kauswagan Highway",
+  "capture_id": "kauswagan_20261123T162117603429Z",
+  "timestamp": "2026-11-23T16:21:17.603429+00:00",
+  "trigger": "event",
+  "event": "ROAD FLOODED",
+  "video_t_s": 54.42,
+  "loop_index": 8,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "FLOODED",
+  "water_level_m": 0.195,
+  "raw_level_m": 0.195,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.0,
+  "above_range": false,
+  "flood_detected": true,
+  "flood_coverage_pct": 97.6,
+  "confidence": 0.289,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 2.83,
+  "image_quality": {
+    "score": 0.0,
+    "mode": "POOR",
+    "lighting": "day",
+    "conditions": [
+      "CAMERA-SHAKE",
+      "LOW-CONTRAST",
+      "GLARE"
+    ]
+  },
+  "fps": 8.7,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 0.219,
+  "accuracy_inputs": {
+    "water_ratio": 0.976,
+    "reference_ratio": 0.976,
+    "water_level_m": 0.195,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 4.023,
+    "tprocessing_ms": 74.037,
+    "thsv_classification_ms": 73.921,
+    "tkalman_ms": 0.036,
+    "tsnapshot_ms": 41.621,
+    "tdb_write_ms": 66.295,
+    "tsync_ms": 0.142,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 187.547
+  },
+  "snapshot": {
+    "file": "feed-service/captures/kauswagan/kauswagan_20261123T162117603429Z.jpg",
+    "processed_file": "feed-service/captures/kauswagan/kauswagan_20261123T162117603429Z_processed.jpg",
+    "json_file": "feed-service/captures/kauswagan/kauswagan_20261123T162117603429Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+{
+  "camera_id": "feed-kauswagan",
+  "feed_id": "kauswagan",
+  "location_label": "Kauswagan Highway",
+  "capture_id": "kauswagan_20261123T162127665603Z",
+  "timestamp": "2026-11-23T16:21:27.665603+00:00",
+  "trigger": "interval",
+  "event": null,
+  "video_t_s": 64.48,
+  "loop_index": 8,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "FLOODED",
+  "water_level_m": 0.192,
+  "raw_level_m": 0.193,
+  "status": "NORMAL",
+  "rate_m_per_min": -0.0173,
+  "above_range": false,
+  "flood_detected": true,
+  "flood_coverage_pct": 96.4,
+  "confidence": 0.307,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 2.83,
+  "image_quality": {
+    "score": 0.0,
+    "mode": "POOR",
+    "lighting": "day",
+    "conditions": [
+      "LOW-CONTRAST",
+      "GLARE"
+    ]
+  },
+  "fps": 8.5,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 0.228,
+  "accuracy_inputs": {
+    "water_ratio": 0.964,
+    "reference_ratio": 0.964,
+    "water_level_m": 0.192,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 3.089,
+    "tprocessing_ms": 57.303,
+    "thsv_classification_ms": 57.153,
+    "tkalman_ms": 0.071,
+    "tsnapshot_ms": 53.32,
+    "tdb_write_ms": 70.341,
+    "tsync_ms": 0.429,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 185.399
+  },
+  "snapshot": {
+    "file": "feed-service/captures/kauswagan/kauswagan_20261123T162127665603Z.jpg",
+    "processed_file": "feed-service/captures/kauswagan/kauswagan_20261123T162127665603Z_processed.jpg",
+    "json_file": "feed-service/captures/kauswagan/kauswagan_20261123T162127665603Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+{
+  "camera_id": "feed-kauswagan",
+  "feed_id": "kauswagan",
+  "location_label": "Kauswagan Highway",
+  "capture_id": "kauswagan_20261123T162248342237Z",
+  "timestamp": "2026-11-23T16:22:48.342237+00:00",
+  "trigger": "interval",
+  "event": null,
+  "video_t_s": 145.2,
+  "loop_index": 8,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "FLOODED",
+  "water_level_m": 0.171,
+  "raw_level_m": 0.171,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.0121,
+  "above_range": false,
+  "flood_detected": true,
+  "flood_coverage_pct": 85.4,
+  "confidence": 0.374,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 2.84,
+  "image_quality": {
+    "score": 0.0,
+    "mode": "POOR",
+    "lighting": "day",
+    "conditions": [
+      "LOW-CONTRAST",
+      "GLARE"
+    ]
+  },
+  "fps": 7.8,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 0.317,
+  "accuracy_inputs": {
+    "water_ratio": 0.854,
+    "reference_ratio": 0.854,
+    "water_level_m": 0.171,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 3.202,
+    "tprocessing_ms": 60.116,
+    "thsv_classification_ms": 59.924,
+    "tkalman_ms": 0.099,
+    "tsnapshot_ms": 42.238,
+    "tdb_write_ms": 65.961,
+    "tsync_ms": 0.177,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 172.405
+  },
+  "snapshot": {
+    "file": "feed-service/captures/kauswagan/kauswagan_20261123T162248342237Z.jpg",
+    "processed_file": "feed-service/captures/kauswagan/kauswagan_20261123T162248342237Z_processed.jpg",
+    "json_file": "feed-service/captures/kauswagan/kauswagan_20261123T162248342237Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+Masterson
+physical
+{
+  "camera_id": "feed-mastersons",
+  "feed_id": "mastersons",
+  "location_label": "Masterson's Avenue",
+  "capture_id": "mastersons_20261123T161630539772Z",
+  "timestamp": "2026-11-23T16:16:30.539772+00:00",
+  "trigger": "event",
+  "event": "OBSTRUCTION CLEARED",
+  "video_t_s": 0.77,
+  "loop_index": 11,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "DRY",
+  "water_level_m": 0.0,
+  "raw_level_m": 0.0,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.0,
+  "above_range": false,
+  "flood_detected": false,
+  "flood_coverage_pct": 0.0,
+  "confidence": 0.702,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 4.17,
+  "image_quality": {
+    "score": 0.85,
+    "mode": "GOOD",
+    "lighting": "ir",
+    "conditions": [
+      "IR-NIGHT",
+      "REF-MISMATCH"
+    ]
+  },
+  "fps": 18.2,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 1.0,
+  "accuracy_inputs": {
+    "water_ratio": 0.0,
+    "reference_ratio": 0.0,
+    "water_level_m": 0.0,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 4.385,
+    "tprocessing_ms": 71.376,
+    "thsv_classification_ms": 71.253,
+    "tkalman_ms": 0.044,
+    "tsnapshot_ms": 12.867,
+    "tdb_write_ms": 64.667,
+    "tsync_ms": 0.092,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 154.917
+  },
+  "snapshot": {
+    "file": "feed-service/captures/mastersons/mastersons_20261123T161630539772Z.jpg",
+    "processed_file": "feed-service/captures/mastersons/mastersons_20261123T161630539772Z_processed.jpg",
+    "json_file": "feed-service/captures/mastersons/mastersons_20261123T161630539772Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+Virtual dry or no flood
+{
+  "camera_id": "feed-mastersons",
+  "feed_id": "mastersons",
+  "location_label": "Masterson's Avenue",
+  "capture_id": "mastersons_20261123T161645380682Z",
+  "timestamp": "2026-11-23T16:16:45.380682+00:00",
+  "trigger": "interval",
+  "event": null,
+  "video_t_s": 15.57,
+  "loop_index": 11,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "WET",
+  "water_level_m": 0.0,
+  "raw_level_m": 0.0,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.0,
+  "above_range": false,
+  "flood_detected": false,
+  "flood_coverage_pct": 0.0,
+  "confidence": 0.679,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 4.17,
+  "image_quality": {
+    "score": 0.995,
+    "mode": "GOOD",
+    "lighting": "day",
+    "conditions": [
+      "OVEREXPOSED"
+    ]
+  },
+  "fps": 9.0,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 1.0,
+  "accuracy_inputs": {
+    "water_ratio": 0.0,
+    "reference_ratio": 0.0,
+    "water_level_m": 0.0,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 6.247,
+    "tprocessing_ms": 73.552,
+    "thsv_classification_ms": 73.4,
+    "tkalman_ms": 0.071,
+    "tsnapshot_ms": 12.442,
+    "tdb_write_ms": 66.595,
+    "tsync_ms": 0.102,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 159.611
+  },
+  "snapshot": {
+    "file": "feed-service/captures/mastersons/mastersons_20261123T161645380682Z.jpg",
+    "processed_file": "feed-service/captures/mastersons/mastersons_20261123T161645380682Z_processed.jpg",
+    "json_file": "feed-service/captures/mastersons/mastersons_20261123T161645380682Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+{
+  "camera_id": "feed-mastersons",
+  "feed_id": "mastersons",
+  "location_label": "Masterson's Avenue",
+  "capture_id": "mastersons_20261123T161714849648Z",
+  "timestamp": "2026-11-23T16:17:14.849648+00:00",
+  "trigger": "event",
+  "event": "ROAD FLOODED",
+  "video_t_s": 45.0,
+  "loop_index": 11,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "FLOODED",
+  "water_level_m": 0.094,
+  "raw_level_m": 0.094,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.0,
+  "above_range": false,
+  "flood_detected": true,
+  "flood_coverage_pct": 47.2,
+  "confidence": 0.579,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 4.17,
+  "image_quality": {
+    "score": 0.626,
+    "mode": "GOOD",
+    "lighting": "day",
+    "conditions": [
+      "HAZE/SMOKE"
+    ]
+  },
+  "fps": 7.6,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 0.622,
+  "accuracy_inputs": {
+    "water_ratio": 0.472,
+    "reference_ratio": 0.472,
+    "water_level_m": 0.094,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 4.625,
+    "tprocessing_ms": 93.206,
+    "thsv_classification_ms": 93.1,
+    "tkalman_ms": 0.034,
+    "tsnapshot_ms": 37.705,
+    "tdb_write_ms": 66.138,
+    "tsync_ms": 0.085,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 202.985
+  },
+  "snapshot": {
+    "file": "feed-service/captures/mastersons/mastersons_20261123T161714849648Z.jpg",
+    "processed_file": "feed-service/captures/mastersons/mastersons_20261123T161714849648Z_processed.jpg",
+    "json_file": "feed-service/captures/mastersons/mastersons_20261123T161714849648Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+{
+  "camera_id": "feed-mastersons",
+  "feed_id": "mastersons",
+  "location_label": "Masterson's Avenue",
+  "capture_id": "mastersons_20261123T161724866758Z",
+  "timestamp": "2026-11-23T16:17:24.866758+00:00",
+  "trigger": "interval",
+  "event": null,
+  "video_t_s": 55.0,
+  "loop_index": 11,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "FLOODED",
+  "water_level_m": 0.116,
+  "raw_level_m": 0.112,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.1077,
+  "above_range": false,
+  "flood_detected": true,
+  "flood_coverage_pct": 55.9,
+  "confidence": 0.696,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 4.17,
+  "image_quality": {
+    "score": 0.603,
+    "mode": "GOOD",
+    "lighting": "day",
+    "conditions": [
+      "HAZE/SMOKE"
+    ]
+  },
+  "fps": 7.7,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 0.557,
+  "accuracy_inputs": {
+    "water_ratio": 0.559,
+    "reference_ratio": 0.559,
+    "water_level_m": 0.116,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 3.851,
+    "tprocessing_ms": 95.014,
+    "thsv_classification_ms": 94.738,
+    "tkalman_ms": 0.114,
+    "tsnapshot_ms": 39.203,
+    "tdb_write_ms": 66.225,
+    "tsync_ms": 0.098,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 205.352
+  },
+  "snapshot": {
+    "file": "feed-service/captures/mastersons/mastersons_20261123T161724866758Z.jpg",
+    "processed_file": "feed-service/captures/mastersons/mastersons_20261123T161724866758Z_processed.jpg",
+    "json_file": "feed-service/captures/mastersons/mastersons_20261123T161724866758Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+{
+  "camera_id": "feed-mastersons",
+  "feed_id": "mastersons",
+  "location_label": "Masterson's Avenue",
+  "capture_id": "mastersons_20261123T161825057090Z",
+  "timestamp": "2026-11-23T16:18:25.057090+00:00",
+  "trigger": "interval",
+  "event": null,
+  "video_t_s": 115.2,
+  "loop_index": 11,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "FLOODED",
+  "water_level_m": 0.145,
+  "raw_level_m": 0.151,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.1435,
+  "above_range": false,
+  "flood_detected": true,
+  "flood_coverage_pct": 75.3,
+  "confidence": 0.66,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 4.17,
+  "image_quality": {
+    "score": 0.632,
+    "mode": "GOOD",
+    "lighting": "day",
+    "conditions": [
+      "HAZE/SMOKE"
+    ]
+  },
+  "fps": 9.6,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 0.392,
+  "accuracy_inputs": {
+    "water_ratio": 0.753,
+    "reference_ratio": 0.753,
+    "water_level_m": 0.145,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 5.11,
+    "tprocessing_ms": 77.65,
+    "thsv_classification_ms": 77.497,
+    "tkalman_ms": 0.065,
+    "tsnapshot_ms": 81.873,
+    "tdb_write_ms": 64.573,
+    "tsync_ms": 0.114,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 229.999
+  },
+  "snapshot": {
+    "file": "feed-service/captures/mastersons/mastersons_20261123T161825057090Z.jpg",
+    "processed_file": "feed-service/captures/mastersons/mastersons_20261123T161825057090Z_processed.jpg",
+    "json_file": "feed-service/captures/mastersons/mastersons_20261123T161825057090Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}
+{
+  "camera_id": "feed-mastersons",
+  "feed_id": "mastersons",
+  "location_label": "Masterson's Avenue",
+  "capture_id": "mastersons_20261123T161835189450Z",
+  "timestamp": "2026-11-23T16:18:35.189450+00:00",
+  "trigger": "interval",
+  "event": null,
+  "video_t_s": 125.3,
+  "loop_index": 11,
+  "calibrated": true,
+  "marker_mode": "virtual",
+  "level_source": "flood_roi",
+  "road_condition": "FLOODED",
+  "water_level_m": 0.153,
+  "raw_level_m": 0.151,
+  "status": "NORMAL",
+  "rate_m_per_min": 0.0214,
+  "above_range": false,
+  "flood_detected": true,
+  "flood_coverage_pct": 75.3,
+  "confidence": 0.691,
+  "data_valid": true,
+  "anomaly_reason": null,
+  "resolution_cm_per_px": 4.17,
+  "image_quality": {
+    "score": 0.608,
+    "mode": "GOOD",
+    "lighting": "day",
+    "conditions": [
+      "HAZE/SMOKE"
+    ]
+  },
+  "fps": 7.1,
+  "pixel_detection_accuracy": 1.0,
+  "classification_accuracy": 0.4,
+  "accuracy_inputs": {
+    "water_ratio": 0.753,
+    "reference_ratio": 0.753,
+    "water_level_m": 0.153,
+    "level_range_m": 1.0,
+    "method": "cameraTest.py compute_accuracy (self-referenced, no ground truth)"
+  },
+  "latency": {
+    "tcapture_ms": 5.275,
+    "tprocessing_ms": 96.685,
+    "thsv_classification_ms": 96.349,
+    "tkalman_ms": 0.262,
+    "tsnapshot_ms": 72.965,
+    "tdb_write_ms": 63.946,
+    "tsync_ms": 0.087,
+    "troute_ms": 0.0,
+    "Tresponse_ms": 239.724
+  },
+  "snapshot": {
+    "file": "feed-service/captures/mastersons/mastersons_20261123T161835189450Z.jpg",
+    "processed_file": "feed-service/captures/mastersons/mastersons_20261123T161835189450Z_processed.jpg",
+    "json_file": "feed-service/captures/mastersons/mastersons_20261123T161835189450Z.json",
+    "width": 960,
+    "height": 540,
+    "format": "jpeg"
+  },
+  "db_written": true,
+  "db_collection": "camera_metrics"
+}

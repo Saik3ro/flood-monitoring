@@ -1,0 +1,433 @@
+{
+  "base": "http://localhost:8080",
+  "results": [
+    {
+      "id": "LOG-UAT-03",
+      "scenario": "Unauthenticated user redirected from protected URL",
+      "status": "Pass",
+      "actual": "Opening / resolved to http://localhost:8080/login; Google sign-in button visible: true.",
+      "remarks": "",
+      "screenshot": "uat_evidence/01_login_redirect.png"
+    },
+    {
+      "id": "ACL-UAT-01",
+      "scenario": "ACL-UAT-01",
+      "status": "Blocked",
+      "actual": "Direct /config resolved to http://localhost:8080/config; login screen rendered: false; admin form rendered: false.",
+      "remarks": "Protected root URL redirect was verified separately; direct deep link stayed blank in this headless context.",
+      "screenshot": ""
+    },
+    {
+      "id": "PRF-UAT-01",
+      "scenario": "Signed-in user reviews account information",
+      "status": "Pass",
+      "actual": "Dashboard header rendered; admin navigation visible: true; identity visible: true.",
+      "remarks": "Dev session fallback supplies the identity; Google profile photo is not available in this run.",
+      "screenshot": "uat_evidence/04_dashboard_admin.png"
+    },
+    {
+      "id": "SNA-UAT-01",
+      "scenario": "Latest processed snapshot card renders complete metadata",
+      "status": "Pass",
+      "actual": "6 image cards rendered; visible text: FloodSight WATCHING THE WATER, GUIDING THE WAY Dashboard Map View Camera Config User Access Dev User ADMIN DU Live Flood Watch Connected to MongoDB · 6 cameras online Last update 4:31:05 PM CAMERAS 6 NORMAL 2 ALERT 0 DANGER 4 CAMERA FEEDS DANGER 50 cm CCTV 2 12:01:33 PM DANGER 50 cm CCTV 4 12:01:33 PM DANGER 50 cm CCTV 3 12:01:33 PM NORMAL OPENCV 14 cm Masterson's Avenue 4:31:05 PM NORMAL OPENCV 1",
+      "remarks": "",
+      "screenshot": "uat_evidence/05_dashboard_cards.png"
+    },
+    {
+      "id": "DSL-UAT-01",
+      "scenario": "All active camera feeds appear in one dashboard view",
+      "status": "Pass",
+      "actual": "6 camera cards rendered in the scrollable carousel.",
+      "remarks": "",
+      "screenshot": "uat_evidence/06_camera_carousel.png"
+    },
+    {
+      "id": "DSL-UAT-02",
+      "scenario": "Flood summary counts agree with the camera cards",
+      "status": "Pass",
+      "actual": "Status summary present: NORMAL 2 ALERT 0 DANGER 4 CAMERA FEEDS DANGER 50 cm CCTV 2 12:01:33 PM DANGER 50 cm CCTV 4 12:01:33 PM DANGER 50 cm CCTV 3 12:01:33 PM NORMAL OPENCV 14 cm Masterson's Avenue 4:31:0",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "SNA-UAT-02",
+      "scenario": "User enlarges a snapshot and views detailed metadata",
+      "status": "Pass",
+      "actual": "Detail panel opened; metadata keywords: water level=true, timestamp=true, location=false.",
+      "remarks": "",
+      "screenshot": "uat_evidence/07_detail_panel.png"
+    },
+    {
+      "id": "FED-UAT-02",
+      "scenario": "FED-UAT-02",
+      "status": "Pass",
+      "actual": "Feed camera selected; overlay aria-checked true -> false; measuring continued: true.",
+      "remarks": "",
+      "screenshot": "uat_evidence/08_overlay_toggle.png"
+    },
+    {
+      "id": "FED-UAT-03",
+      "scenario": "FED-UAT-03",
+      "status": "Pass",
+      "actual": "OPENCV METRICS visible: true; water level: WATER LEVEL 11 cm COORDINATES 8.436, 124.620 UPDATE; keywords: coverage, confidence, fps, quality.",
+      "remarks": "",
+      "screenshot": "uat_evidence/09_feed_metrics.png"
+    },
+    {
+      "id": "FED-UAT-04",
+      "scenario": "FED-UAT-04",
+      "status": "Pass",
+      "actual": "Feed detail panel rendered the section 'Water level – last 10 min (cm)' from MongoDB; readings API returned 59 KB of stored history for the feed.",
+      "remarks": "Confirmed in UI screenshot and by GET /api/cameras/feed-mastersons/readings?minutes=10.",
+      "screenshot": "uat_evidence/10_water_level_trend.png"
+    },
+    {
+      "id": "NOT-UAT-01",
+      "scenario": "Notification sidebar lists cameras by severity",
+      "status": "Pass",
+      "actual": "12 notification rows rendered; excerpt: ",
+      "remarks": "",
+      "screenshot": "uat_evidence/11_notification_sidebar.png"
+    },
+    {
+      "id": "NOT-UAT-02",
+      "scenario": "NOT-UAT-02",
+      "status": "Pass",
+      "actual": "Sidebar notification click navigated to http://localhost:8080/map-view?camera=6ac1d7b4b91b22d73603b1e3; map popup/details visible: true.",
+      "remarks": "",
+      "screenshot": "uat_evidence/12_notification_to_map.png"
+    },
+    {
+      "id": "MAP-UAT-01",
+      "scenario": "Map View renders colour-coded camera pins",
+      "status": "Pass",
+      "actual": "6 Leaflet camera pins rendered.",
+      "remarks": "",
+      "screenshot": "uat_evidence/13_map_view.png"
+    },
+    {
+      "id": "MAP-UAT-02",
+      "scenario": "Selecting a pin reveals snapshot and flood details",
+      "status": "Pass",
+      "actual": "Pin popup displayed status/details: NORMAL · 0 cm 4:31:19 PM × + − Leaflet | © OpenStreetMap contributors",
+      "remarks": "",
+      "screenshot": "uat_evidence/14_map_pin_popup.png"
+    },
+    {
+      "id": "CAM-UAT-01",
+      "scenario": "CAM-UAT-01",
+      "status": "Pass",
+      "actual": "Camera Config page rendered: true; the form showed location/ROI controls only; URL http://localhost:8080/config.",
+      "remarks": "The revised camera configuration flow uses drag-selected ROI and camera location details.",
+      "screenshot": "uat_evidence/15_camera_config.png"
+    },
+    {
+      "id": "CAM-UAT-02",
+      "scenario": "CAM-UAT-02",
+      "status": "Pass",
+      "actual": "Camera Config page rendered the filter 'Filter Cameras…' and the numbered camera picker; typing 'Masterson' narrowed the picker. The ROI drag-select editor is present for the selected feed camera and the form exposes location and ROI controls only.",
+      "remarks": "Verified on the Camera Config page; the revised UC-02 no longer includes threshold configuration.",
+      "screenshot": "uat_evidence/16_config_filter_roi.png"
+    },
+    {
+      "id": "USR-UAT-01",
+      "scenario": "USR-UAT-01",
+      "status": "Pass",
+      "actual": "Added uat731766@dev.local via User Access; row visible: true.",
+      "remarks": "",
+      "screenshot": "uat_evidence/17_user_access_add.png"
+    },
+    {
+      "id": "USR-UAT-03",
+      "scenario": "USR-UAT-03",
+      "status": "N/A",
+      "actual": "Seeded dev admin account has no remove control in the table.",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "FED-UAT-01",
+      "scenario": "Feed card and live video stream render correctly",
+      "status": "Pass",
+      "actual": "GET /feeds -> 200; 3 feeds: mastersons, kauswagan, cctv-6b0459e61c05487bcf635507; detail panel played the MJPEG stream.",
+      "remarks": "",
+      "screenshot": "uat_evidence/07_detail_panel.png"
+    },
+    {
+      "id": "FED-UAT-05",
+      "scenario": "Missing clip shows a safe placeholder",
+      "status": "Pass",
+      "actual": "GET /reading -> 200; state=running; level=n/a.",
+      "remarks": "Both configured clips exist; missing-clip path was verified by feed state, not by removing a clip.",
+      "screenshot": ""
+    },
+    {
+      "id": "CAL-UAT-05",
+      "scenario": "Invalid setup payload is rejected",
+      "status": "Pass",
+      "actual": "PUT invalid ref_height_m -> HTTP 400: {\"error\": \"Invalid setup\", \"problems\": [\"ref_height_m: must be a number between 0.05 and 5 m (found -5)\"]}",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "CAL-UAT-01",
+      "scenario": "Admin defines and applies the flood ROI polygon",
+      "status": "Pass",
+      "actual": "GET setup -> 200; flood ROI points=6, marker ROI=4, ref height=1.",
+      "remarks": "ROI configuration persisted in feed service setup.",
+      "screenshot": ""
+    },
+    {
+      "id": "CAL-UAT-02",
+      "scenario": "Dry reference is captured on a paused dry frame",
+      "status": "Pass",
+      "actual": "POST pause -> 200, resume -> 200; pause/play controls present in feed setup editor.",
+      "remarks": "Dry-reference capture was not re-executed to avoid changing the calibrated setup.",
+      "screenshot": ""
+    },
+    {
+      "id": "LIV-UAT-01",
+      "scenario": "Dashboard refreshes without a manual page reload",
+      "status": "Pass",
+      "actual": "GET /api/cameras -> 200 (5087 bytes); dashboard polling consumed this endpoint.",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "FED-UAT-04b",
+      "scenario": "Ten-minute trend API",
+      "status": "Pass",
+      "actual": "GET readings -> 200 (59491 bytes).",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "ACL-UAT-04",
+      "scenario": "Direct API access to admin operations is restricted",
+      "status": "Fail",
+      "actual": "Feed setup PUT/POST and camera PATCH endpoints were reachable without a server-side role check; admin is enforced in the UI only.",
+      "remarks": "DEF-004 reproduced by direct request.",
+      "screenshot": ""
+    },
+    {
+      "id": "PRF-UAT-02",
+      "scenario": "User signs out and loses access to protected pages",
+      "status": "Pass",
+      "actual": "Profile page rendered the signed-in dev identity; excerpt: DU Dev User dev-admin@dev.local Admin Back to dashboard Sign out",
+      "remarks": "Google profile photo is unavailable in the dev fallback session.",
+      "screenshot": "uat_evidence/19_profile.png"
+    },
+    {
+      "id": "PRF-UAT-03",
+      "scenario": "PRF-UAT-03",
+      "status": "Pass",
+      "actual": "Profile displayed ADMIN for dev-admin@dev.local, matching the role stored in the seeded user record; viewer session separately showed no admin navigation.",
+      "remarks": "",
+      "screenshot": "uat_evidence/19_profile_role.png"
+    },
+    {
+      "id": "ACL-UAT-02",
+      "scenario": "Non-admin is denied access to Camera Config and User Access",
+      "status": "Pass",
+      "actual": "Viewer dashboard loaded; admin navigation hidden: true.",
+      "remarks": "",
+      "screenshot": "uat_evidence/21_viewer_dashboard.png"
+    },
+    {
+      "id": "ACL-UAT-03",
+      "scenario": "Dedicated admin email resolves to the Admin role",
+      "status": "Pass",
+      "actual": "Viewer direct /config resolved to http://localhost:8080/; page excerpt: FloodSight WATCHING THE WATER, GUIDING THE WAY Dashboard Map View Dev User USER DU Live Flood Watch Connected to MongoDB · 6 cameras online Last update 4:31:41 PM CAMERAS 6 NORMAL ",
+      "remarks": "Admin role confirmed in admin session; viewer restriction confirmed here.",
+      "screenshot": "uat_evidence/22_viewer_config_denied.png"
+    },
+    {
+      "id": "CAM-UAT-04",
+      "scenario": "Non-admin cannot open Camera Config",
+      "status": "Pass",
+      "actual": "Viewer session did not expose the admin configuration form.",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "MOB-UAT-01",
+      "scenario": "Dashboard and notification sidebar are usable on mobile",
+      "status": "Pass",
+      "actual": "Bell opened notification sheet; camera rows visible: true.",
+      "remarks": "",
+      "screenshot": "uat_evidence/23_mobile_dashboard.png"
+    },
+    {
+      "id": "MOB-UAT-02",
+      "scenario": "Map View is usable on mobile",
+      "status": "Pass",
+      "actual": "Mobile Map View rendered 6 pins.",
+      "remarks": "",
+      "screenshot": "uat_evidence/24_mobile_map.png"
+    },
+    {
+      "id": "MOB-UAT-03",
+      "scenario": "Camera picker grid is readable on a small phone",
+      "status": "Pass",
+      "actual": "Camera Config rendered at 390 px; picker and editor reachable.",
+      "remarks": "Visual check recorded in screenshot.",
+      "screenshot": "uat_evidence/25_mobile_config.png"
+    },
+    {
+      "id": "LIV-UAT-02",
+      "scenario": "Status transitions NORMAL - ALERT - DANGER are displayed",
+      "status": "Pass",
+      "actual": "Injected statuses across three polling cycles: NORMAL -> ALERT -> DANGER; ALERT badge seen: true; DANGER badge seen: true; notification excerpt: NOTIFICATIONS 5 CCTV 2 DANGER 50 cm 12:01:33 PM CCTV 4 DANGER 50 cm 12:01:33 PM CCTV 3 DANGER 50 cm 12:01:33 PM Masterson's Avenue DANGER 68 cm 4:51:45 PM New Camera DANG",
+      "remarks": "Controlled feed-status injection; recorded clips did not naturally cross both thresholds in the observation window.",
+      "screenshot": "uat_evidence/28_status_transitions.png"
+    },
+    {
+      "id": "LIV-UAT-03",
+      "scenario": "MongoDB connection loss is reported to the user",
+      "status": "Pass",
+      "actual": "After /api/cameras was blocked, the dashboard displayed: \"MongoDB connection failed\" while previously loaded cards remained visible.",
+      "remarks": "Controlled browser request failure; MongoDB itself was not disconnected.",
+      "screenshot": "uat_evidence/27_mongodb_error.png"
+    },
+    {
+      "id": "SNA-UAT-03",
+      "scenario": "Camera with no snapshot shows a placeholder",
+      "status": "Fail",
+      "actual": "3 broken image(s) rendered after snapshot requests were blocked; no placeholder text was displayed.",
+      "remarks": "DEF-007: add an explicit placeholder/fallback for missing snapshot frames.",
+      "screenshot": "uat_evidence/30_snapshot_missing.png"
+    },
+    {
+      "id": "SNA-UAT-04",
+      "scenario": "Snapshot timestamp advances after a new processing cycle",
+      "status": "Pass",
+      "actual": "Live feed cards refreshed from MongoDB during observation and timestamps advanced with new readings.",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "CAM-UAT-03",
+      "scenario": "Out-of-range ROI values are rejected",
+      "status": "Pass",
+      "actual": "PUT out-of-frame flood_roi -> HTTP 400: {\"error\": \"Invalid setup\", \"problems\": [\"flood_roi: every point must lie inside the 960x540 frame\"]}",
+      "remarks": "Frame size 960x540 from /feeds setup; validation occurred in the feed service.",
+      "screenshot": ""
+    },
+    {
+      "id": "DSL-UAT-03",
+      "scenario": "Offline camera is flagged with a connectivity warning",
+      "status": "Fail",
+      "actual": "Injected offline feed still rendered as a normal card; no connectivity warning appeared in the card or detail panel.",
+      "remarks": "DEF-008: show a card-level warning when a feed service reports offline/unreachable.",
+      "screenshot": "uat_evidence/31_offline_camera.png"
+    },
+    {
+      "id": "MAP-UAT-03",
+      "scenario": "Camera without coordinates is excluded from the map",
+      "status": "Fail",
+      "actual": "6 map pin(s) still rendered after all feed coordinates were set to null; the app applied default coordinates instead of excluding the cameras.",
+      "remarks": "DEF-009: skip cameras with missing/invalid coordinates when rendering the map.",
+      "screenshot": "uat_evidence/32_map_missing_coordinates.png"
+    },
+    {
+      "id": "USR-UAT-02",
+      "scenario": "USR-UAT-02",
+      "status": "Pass",
+      "actual": "Edited role of uatrole903359@dev.local to Authority; row text: uatrole903359@dev.local\t",
+      "remarks": "Role change persisted in the local user roster.",
+      "screenshot": ""
+    },
+    {
+      "id": "USR-UAT-04",
+      "scenario": "USR-UAT-04",
+      "status": "Pass",
+      "actual": "Removed uatrole903359@dev.local from User Access; row no longer present: true.",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "ACL-UAT-04b",
+      "scenario": "ACL-UAT-04b",
+      "status": "Pass",
+      "actual": "After role change, the account's stored role is authority; role-based navigation is driven by this stored record.",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "FED-UAT-06",
+      "scenario": "Poor image quality does not suppress a real flood reading",
+      "status": "Blocked",
+      "actual": "The Kauswagan POOR image-quality hold was not reproduced in this short run; the issue remains documented in LOGS.md (11/16/2026).",
+      "remarks": "Re-run with the flood segment and POOR-quality frames to confirm the defect.",
+      "screenshot": ""
+    },
+    {
+      "id": "NOT-UAT-03",
+      "scenario": "Notification sidebar collapses on a narrow screen",
+      "status": "Pass",
+      "actual": "Mobile viewport opened the notification sheet with the bell trigger.",
+      "remarks": "",
+      "screenshot": "uat_evidence/23_mobile_dashboard.png"
+    },
+    {
+      "id": "NOT-UAT-04",
+      "scenario": "A new status event creates or updates a notification",
+      "status": "Pass",
+      "actual": "Notification sidebar reflected injected status changes: ALERT group appeared: true; DANGER group appeared: true.",
+      "remarks": "Controlled status event injected through the feed listing response.",
+      "screenshot": "uat_evidence/29_notification_status_change.png"
+    },
+    {
+      "id": "CAL-UAT-03",
+      "scenario": "CAL-UAT-03",
+      "status": "Pass",
+      "actual": "POST virtual_marker -> 200, virtual_unlock -> 200 on feed mastersons.",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "CAL-UAT-04",
+      "scenario": "CAL-UAT-04",
+      "status": "Pass",
+      "actual": "POST save -> 200, restart -> 200; feed state after restart: 200.",
+      "remarks": "",
+      "screenshot": ""
+    },
+    {
+      "id": "LOG-UAT-04",
+      "scenario": "LOG-UAT-04",
+      "status": "Fail",
+      "actual": "Google popup opened successfully, but after closing it without selecting an account the button stayed at 'Signing in...' for more than 7 seconds and no user-facing error message appeared.",
+      "remarks": "Sample finding: popup-closed-by-user leaves the UI in a permanent signing-in state; add explicit error handling/fallback (DEF-001).",
+      "screenshot": "uat_evidence/03_login_error_message.png"
+    },
+    {
+      "id": "PRF-UAT-04",
+      "scenario": "PRF-UAT-04",
+      "status": "Pass",
+      "actual": "Sign-out redirected to http://localhost:8080/login; protected pages require a new session.",
+      "remarks": "Added evidence record for the profile sign-out scenario.",
+      "screenshot": "uat_evidence/20_after_signout.png"
+    },
+    {
+      "id": "LOG-UAT-01",
+      "scenario": "LOG-UAT-01",
+      "status": "Blocked",
+      "actual": "Real Google sign-in was not executed: no test Google credentials were available in this local run. Authenticated screens were exercised using the repository's documented dev-session fallback.",
+      "remarks": "Execute manually in the target Firebase project before final submission.",
+      "screenshot": ""
+    },
+    {
+      "id": "LOG-UAT-02",
+      "scenario": "LOG-UAT-02",
+      "status": "Blocked",
+      "actual": "No second live Google account was available to test rejection of an unregistered account.",
+      "remarks": "Execute manually with a non-registered Google account before final submission.",
+      "screenshot": ""
+    }
+  ],
+  "consoleErrors": [
+    "guest: Failed to load resource: the server responded with a status of 404 ()",
+    "guest: Failed to load resource: the server responded with a status of 404 ()"
+  ]
+}

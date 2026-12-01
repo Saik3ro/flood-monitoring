@@ -11,10 +11,11 @@ matches any reference, so that comparison reads the whole marker as water (about
 road) or reads whatever happens to be behind it.
 
 So once the marker is virtual, the level is normally measured from the flood ROI rather than the
-water line inside the marker ROI. For the live blue-blanket test the physical marker stays in view:
-when blue pixels are visible in the marker ROI, the blanket's top edge is read directly on the
-marker's 0-1 m scale. The flood ROI still detects the blanket sheet and supplies the road condition,
-and the marker ROI still supplies moving-object obstruction signals to Kalman.
+water line inside the marker ROI. The live blue-blanket test instead simulates water climbing the
+marker: the blanket is held up against the marker from the road, and its top edge is read on the
+marker's 0-1 m scale (raising the blanket raises the level, lowering it lowers the level). The
+flood ROI still detects the blanket on the floor and supplies the road condition, and the marker
+ROI still supplies moving-object obstruction signals to Kalman.
 
   1. Flood water = pixels of the flood ROI that no longer match the dry reference and form a
      connected sheet. Demo clips require flood-water colour (CIE-Lab, the site's
@@ -23,8 +24,9 @@ and the marker ROI still supplies moving-object obstruction signals to Kalman.
            olive / dk green  hue 70-170 deg, chroma >= 3.5 by day, >= 7 at night (at night a
                                                               weak yellow cast is lamp light on a
                                                               wet road, not water)
-     Live Dahua feeds use changed, light-blue pixels as flood water for the blue-blanket test;
-     neutral or other changed floor pixels are not flood water.
+     Live Dahua feeds use changed, blue-blanket pixels as flood water for the blue-blanket test
+     (OpenCV HSV hue 95-112, either light blue: S >= 55, V >= 150, or the darker woven blanket:
+     S >= 80, V >= 60); neutral or other changed floor pixels are not flood water.
      Pixels must still be visible, not glare, black, or a moving vehicle / person, and form connected
      areas of at least 2 % of the ROI.
      Demo clips use the upper quartile of the last 15 s to suppress traffic and glare. Live Dahua
@@ -36,17 +38,16 @@ and the marker ROI still supplies moving-object obstruction signals to Kalman.
        DRY      otherwise
   3. Demo depth = water share x the site's FULL-COVER DEPTH, and 0 m unless FLOODED. The full-cover
      depth (feeds.json `flood_full_depth_m`) is the water depth at which the whole flood ROI is under
-     water. A live Dahua blanket test first reads the blanket's edge on the physical marker (its
-     homography converts the rectified row to metres). If the marker is not visible, a saved
-     coverage-to-marker calibration is used: the blanket is laid at known heights on the marker
-     (0.30 / 0.50 / 1.00 m) and the coverage at each height is recorded; a monotonic curve through
-     those points converts coverage to depth. Only when neither is available does the live feed
-     fall back to mapping coverage to `ref_height_m`, which is just a test visualization.
+     water. Live Dahua depth = the blanket's top edge on the marker (the marker homography converts
+     the rectified row to metres), and 0 m when the blanket is not on the marker: a blanket lying
+     flat on the floor floods the road but has no height. A blanket on the marker also makes the
+     road FLOODED, even where it covers little of the flood ROI.
 
 The Monitor pipeline is unchanged: this wraps the feed's detector instance (Monitor calls
-self.det.process / self.det.note_result and never replaces it). A live feed switches to flood-ROI
-level measurements when its marker is virtual or an accepted dry-reference capture establishes
-the test baseline. The marker ROI continues to supply obstruction signals.
+self.det.process / self.det.note_result and never replaces it). A live feed switches to the
+blanket measurement when its marker is virtual, the blanket test is switched on, or an accepted
+dry-reference capture establishes the test baseline. The marker ROI continues to supply
+obstruction signals.
 """
 
 from __future__ import annotations
@@ -58,7 +59,6 @@ import logging
 import cv2
 import numpy as np
 
-from blanket_calibration import BlanketCalibration
 from floodmon.geometry import RECT_PPM
 
 LOG = logging.getLogger("feed-service")
@@ -71,13 +71,19 @@ BROWN_MIN_CHROMA = 3.5
 GREEN_HUE = (70.0, 170.0)
 GREEN_MIN_CHROMA_DAY = 3.5
 GREEN_MIN_CHROMA_NIGHT = 7.0    # lamp light gives a wet road a weak yellow cast
-BLUE_HUE_HSV = (95, 112)         # OpenCV HSV range tuned to the supplied light-blue blanket sample
-BLUE_MIN_SATURATION = 55
+BLUE_HUE_HSV = (95, 112)         # OpenCV HSV hue range shared by both test blankets
+BLUE_MIN_SATURATION = 55         # light-blue blanket: bright but only moderately saturated
 BLUE_MIN_VALUE = 150
-LIVE_BLANKET_YELLOW_COVERAGE = 0.26
-LIVE_BLANKET_YELLOW_LEVEL_M = 0.30
+# Darker, woven blue blanket (CCTV crop: H 105-111, S 77-243 with 1st pct 86, V 63-192 with
+# median 150). Half of it is darker than BLUE_MIN_VALUE, so it gets its own band. The light
+# blue-grey floor tiles at the test site share the hue but are mostly S 42-63; a shadow on
+# them is dark too, so the dark band demands the higher saturation the blanket has.
+DARK_BLUE_MIN_SATURATION = 80
+DARK_BLUE_MIN_VALUE = 60
 MARKER_EDGE_SMOOTH_S = 0.5          # median window for the blanket edge seen on the physical marker
 MARKER_EDGE_MIN_WIDTH = 0.15        # share of the marker width that must be blue on a row
+MARKER_EDGE_MAX_GAP_M = 0.05        # a fold, shadow or hand this tall does not split the blanket
+MARKER_EDGE_MIN_RUN_M = 0.03        # shorter blue runs on the marker are noise, not the blanket
 FULL_DEPTH_DEFAULT_M = 0.20     # depth at which the flood ROI is all water (curb / shoulder height)
 MAX_CHROMA = 60.0
 MAX_L = 80.0
@@ -101,15 +107,44 @@ MIN_TRUST = 0.6                 # like floodmon's step method, a whole-ROI share
 SCENE_CUT_DIFF = 20.0           # mean grey-level change (160x90) that means the clip cut to another scene
 
 
+def blue_blanket_mask(hsv: np.ndarray) -> np.ndarray:
+    """Pixels (OpenCV HSV) coloured like either test blanket: the light-blue one or the darker blue one."""
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    hue = (h >= BLUE_HUE_HSV[0]) & (h <= BLUE_HUE_HSV[1])
+    light = (s >= BLUE_MIN_SATURATION) & (v >= BLUE_MIN_VALUE)
+    dark = (s >= DARK_BLUE_MIN_SATURATION) & (v >= DARK_BLUE_MIN_VALUE)
+    return hue & (light | dark)
+
+
+def lowest_run_top(on: np.ndarray, max_gap: int, min_run: int) -> int | None:
+    """Top index of the lowest run of True rows (index 0 = top, last = bottom).
+
+    Runs separated by at most `max_gap` False rows are joined; runs spanning fewer than `min_run`
+    rows are skipped. The blanket rises from the road, so its run is the lowest one: blue higher
+    up that is not joined to it (a blue shirt above the hands holding the blanket) is ignored.
+    """
+    idx = np.flatnonzero(on)
+    if idx.size == 0:
+        return None
+    top = bottom = int(idx[-1])
+    for r in idx[-2::-1]:
+        r = int(r)
+        if top - r - 1 > max_gap:               # a real gap: the run below is complete
+            if bottom - top + 1 >= min_run:
+                return top
+            bottom = r
+        top = r
+    return top if bottom - top + 1 >= min_run else None
+
+
 class VirtualFloodMarker:
     def __init__(self, mon, cal, full_depth_m: float | None = None, live_source: bool = False,
-                 blanket: BlanketCalibration | None = None):
+                 blanket_test: bool = False):
         self.mon, self.cal, self.det = mon, cal, mon.det
         self.full_depth_m = float(full_depth_m or FULL_DEPTH_DEFAULT_M)
         self.live_source = live_source
-        self.blanket = blanket
-        self._roi_level_active = live_source and (cal.marker_mode == "virtual"
-                                                  or bool(blanket and blanket.enabled))
+        self.blanket_test = bool(blanket_test)
+        self._roi_level_active = live_source and (cal.marker_mode == "virtual" or self.blanket_test)
         args = mon.args
         self.wet_on = float(args.wet_coverage)
         self.wet_off = float(args.dry_coverage)
@@ -125,7 +160,7 @@ class VirtualFloodMarker:
         self.flood_pct = 0.0                    # water sheet share of the flood ROI (%), before gating
         self.change_pct = 0.0                   # share of the flood ROI that no longer matches the dry reference (%)
         self.active = False                     # this frame's level came from the flood ROI
-        self._marker_level = None               # blanket edge measured on the physical marker, if visible
+        self._marker_level = None               # blanket edge on the marker (m); None = not measured
         self._hist: collections.deque = collections.deque()     # (t, water share) of the last SMOOTH_S
         self._marker_hist: collections.deque = collections.deque()  # (t, marker edge level)
         self._obj_all = None
@@ -195,12 +230,9 @@ class VirtualFloodMarker:
 
     def set_blanket_mode(self, enabled: bool):
         """Turn the live blue-blanket depth test on or off."""
-        self._roi_level_active = self.live_source and (bool(enabled) or self.cal.marker_mode == "virtual")
+        self.blanket_test = bool(enabled)
+        self._roi_level_active = self.live_source and (self.blanket_test or self.cal.marker_mode == "virtual")
         self.reset()
-
-    def set_calibration(self, blanket: BlanketCalibration | None):
-        """Use a newly recorded coverage-to-marker curve on the next frame."""
-        self.blanket = blanket
 
     def check_meas(self, meas):
         """The measurement as floodmon's reference-capture / conversion checks expect it:
@@ -240,8 +272,15 @@ class VirtualFloodMarker:
         while self._hist and t - self._hist[0][0] > self.smooth_s:
             self._hist.popleft()
         cov = self._smoothed()
+        # live blanket test: the blanket's top edge on the marker is the water level
+        marker_level = (self._marker_blanket_level(t)
+                        if self.live_source and self._uses_flood_roi_level() else None)
+        self._marker_level = marker_level
+        on_marker = bool(marker_level)
         before = self.condition
-        condition = self._update_condition(cov, meas.change_coverage, t)
+        # water standing on the marker floods the road even where the floor ROI shows little of it
+        condition = self._update_condition(max(cov, self.flood_on) if on_marker else cov,
+                                           meas.change_coverage, t)
         if before is not None and condition != before and "FLOODED" in (before, condition):
             # a flood started or ended: the samples from before belong to the other state
             while len(self._hist) > 1 and self._hist[0][0] < self._regime_t:
@@ -251,19 +290,13 @@ class VirtualFloodMarker:
         if not self._uses_flood_roi_level():
             return                                   # physical marker in view: floodmon reads it
         self.active = True
-        flooded = condition == "FLOODED"
-        marker_level = self._marker_blanket_level(t)
-        self._marker_level = marker_level
-        if marker_level is not None and marker_level > 0.0:
-            # the blanket is visibly on the ruler: that IS the test flood's depth
-            flooded = True
-        elif self.blanket is not None and self.blanket.ready:
-            # a calibrated shallow blanket can cover less than the generic 10 % flood gate:
-            # half of the lowest recorded height is still a real, measured depth
-            flooded = flooded or cov >= 0.5 * self.blanket.min_coverage
-        # depth = how far the water has climbed the ROI's relief (see the module docstring)
-        level = marker_level if marker_level is not None else (
-            self._level_from_coverage(cov) if flooded else 0.0)
+        flooded = condition == "FLOODED" or on_marker
+        if self.live_source:
+            # only the blanket's height counts: lying flat on the floor it floods the road at 0 m
+            level = marker_level or 0.0
+        else:
+            # depth = how far the water has climbed the ROI's relief (see the module docstring)
+            level = self._level_from_coverage(cov) if flooded else 0.0
         meas.raw_level_m = level
         meas.scan_level_m = meas.step_level_m = None
         meas.method = "flood_roi"
@@ -287,19 +320,12 @@ class VirtualFloodMarker:
     def _uses_flood_roi_level(self) -> bool:
         return self._roi_level_active or (self.cal.marker_mode == "virtual" and self.det.mg is not None)
 
-    def _level_scale_m(self) -> float:
-        if self.live_source and self._roi_level_active:
-            ref_height = getattr(self.cal, "ref_height_m", None)
-            if ref_height is not None and float(ref_height) > 0.0:
-                return float(ref_height)
-        return self.full_depth_m
-
     def _marker_blanket_level(self, t: float) -> float | None:
-        """Depth of the blue blanket's top edge measured on the physical marker itself.
+        """Height (m) of the blue blanket's top edge on the marker: 0.0 when no blanket is on it,
+        None when the marker geometry is not available.
 
-        Flood-ROI coverage is an area share: because of perspective, 31 % coverage can be
-        only 0.20 m up the ruler, so the old fallback curve over-reads it as 0.35 m. When the
-        marker is still in view its homography gives the true 0-1 m height directly.
+        The marker's homography gives the true 0-1 m height of the edge directly, whatever the
+        perspective. A short median keeps a single missed frame from dropping the level to 0 m.
         """
         det = self.det
         g, mg = getattr(det, "geom", None), getattr(det, "mg", None)
@@ -312,41 +338,29 @@ class VirtualFloodMarker:
         rows, width = int(rows), int(width)
         bgr = np.clip(det.avg, 0, 255).astype(np.uint8)
         rect = cv2.warpPerspective(bgr, M, (width, rows), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0))
-        hsv = cv2.cvtColor(rect, cv2.COLOR_BGR2HSV)
-        blue = ((hsv[..., 0] >= BLUE_HUE_HSV[0]) & (hsv[..., 0] <= BLUE_HUE_HSV[1])
-                & (hsv[..., 1] >= BLUE_MIN_SATURATION) & (hsv[..., 2] >= BLUE_MIN_VALUE))
+        blue = blue_blanket_mask(cv2.cvtColor(rect, cv2.COLOR_BGR2HSV))
         valid = g.get("valid") if isinstance(g, dict) else None
         marker_width = width
         if valid is not None and valid.shape == blue.shape:
             blue &= valid > 0
             marker_width = max(1, int((valid > 0).sum(axis=1).max()))
-        row_counts = blue.sum(axis=1)
         need = max(2, int(MARKER_EDGE_MIN_WIDTH * marker_width))
-        candidates = np.flatnonzero(row_counts >= need)
-        if candidates.size == 0:
-            return None
-        # rectified row 0 is above the marker; row `rows` is the road (0 m)
-        level = (rows - int(candidates.min())) / RECT_PPM
-        ref = float(getattr(self.cal, "ref_height_m", 1.0) or 1.0)
-        level = float(np.clip(level, 0.0, ref))
+        top = lowest_run_top(blue.sum(axis=1) >= need,
+                             max_gap=int(MARKER_EDGE_MAX_GAP_M * RECT_PPM),
+                             min_run=int(MARKER_EDGE_MIN_RUN_M * RECT_PPM))
+        level = 0.0
+        if top is not None:
+            # rectified row 0 is above the marker; row `rows` is the road (0 m)
+            ref = float(getattr(self.cal, "ref_height_m", 1.0) or 1.0)
+            level = float(np.clip((rows - top) / RECT_PPM, 0.0, ref))
         self._marker_hist.append((t, level))
         while self._marker_hist and t - self._marker_hist[0][0] > MARKER_EDGE_SMOOTH_S:
             self._marker_hist.popleft()
         return float(np.median([lv for _, lv in self._marker_hist]))
 
     def _level_from_coverage(self, coverage: float) -> float:
-        coverage = float(np.clip(coverage, 0.0, 1.0))
-        if self.blanket is not None and self.blanket.ready:
-            return self.blanket.level_for(coverage)
-        scale = self._level_scale_m()
-        if not (self.live_source and self._roi_level_active) or scale <= LIVE_BLANKET_YELLOW_LEVEL_M:
-            return coverage * scale
-
-        yellow_coverage = LIVE_BLANKET_YELLOW_COVERAGE
-        yellow_level = LIVE_BLANKET_YELLOW_LEVEL_M
-        if coverage <= yellow_coverage:
-            return coverage * yellow_level / yellow_coverage
-        return yellow_level + (coverage - yellow_coverage) * (scale - yellow_level) / (1.0 - yellow_coverage)
+        """Demo clips: water share x the site's full-cover depth."""
+        return float(np.clip(coverage, 0.0, 1.0)) * self.full_depth_m
 
     def _flood_water(self, g, q):
         """Water sheet mask (work-crop coordinates, uint8 0/255), its share of the judged flood ROI,
@@ -370,9 +384,7 @@ class VirtualFloodMarker:
         colour = (((H >= BROWN_HUE[0]) & (H < BROWN_HUE[1]) & (C >= BROWN_MIN_CHROMA))
                   | ((H >= GREEN_HUE[0]) & (H <= GREEN_HUE[1]) & (C >= green_min)))
         colour &= (C <= MAX_CHROMA) & (L <= MAX_L)
-        hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-        blue = ((hsv[..., 0] >= BLUE_HUE_HSV[0]) & (hsv[..., 0] <= BLUE_HUE_HSV[1])
-                & (hsv[..., 1] >= BLUE_MIN_SATURATION) & (hsv[..., 2] >= BLUE_MIN_VALUE) & roi)
+        blue = blue_blanket_mask(cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)) & roi
         changed = det.prob >= 0.5 if (det.uses_reference and det.prob is not None) else True
         if self.live_source:
             candidate = blue & changed & known
@@ -421,11 +433,11 @@ class VirtualFloodMarker:
             "level_source": "flood_roi" if self.active else "marker",
             "flood_water_pct": self.flood_pct,
             "road_change_pct": self.change_pct,
-            "full_cover_depth_m": self._level_scale_m(),
-            "blanket_calibrated": bool(self.blanket is not None and self.blanket.ready),
+            # live feeds measure the blanket on the marker: no full-cover depth is involved
+            "full_cover_depth_m": None if self.live_source else self.full_depth_m,
             "blanket_marker_level_m": self._marker_level,
         }
 
 
-def install(mon, cal, blanket: BlanketCalibration | None = None) -> VirtualFloodMarker:
-    return VirtualFloodMarker(mon, cal, blanket=blanket)
+def install(mon, cal, blanket_test: bool = False) -> VirtualFloodMarker:
+    return VirtualFloodMarker(mon, cal, blanket_test=blanket_test)

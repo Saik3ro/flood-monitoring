@@ -12,6 +12,7 @@ Command and wait for the worker to apply it between two frames.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import queue
@@ -32,7 +33,6 @@ from floodmon.pipeline import Monitor
 from floodmon.quality import SMALL, classify_lighting, enhance_for_display
 from floodmon.ui import MARKER_COLOR, draw_overlay
 from floodmon.video import VideoSource, mask_url
-from blanket_calibration import MIN_POINTS, BlanketCalibration
 from metrics_capture import CAPTURE_INTERVAL_S, CaptureJob, CaptureScheduler
 from virtual_flood_marker import VirtualFloodMarker
 
@@ -41,7 +41,7 @@ LOG = logging.getLogger("feed-service")
 ROAD_COLOR = {"DRY": (160, 200, 160), "WET": (235, 190, 60), "FLOODED": (0, 140, 255)}    # BGR
 
 ACTIONS = ("capture_reference", "virtual_marker", "virtual_unlock", "remember_marker", "save", "restart",
-           "pause", "resume", "blanket_test", "blanket_calibrate", "blanket_calibration_clear")
+           "pause", "resume", "blanket_test")
 
 # draw_overlay (floodmon.ui) draws the virtual marker with floodmon's standard bands. A feed that
 # remembers its physical marker draws that one instead: the worker thread that is drawing names its
@@ -59,10 +59,28 @@ def _draw_virtual_marker(out, mg, level, raw, anomaly):
 
 floodmon_ui.draw_virtual_marker = _draw_virtual_marker
 COMMAND_TIMEOUT_S = 10.0
-MIN_CALIB_COVERAGE = 0.005    # ignore a "capture" when there is no blanket in the flood ROI
 MISSING_VIDEO_RETRY_S = 10.0
 LIVE_STARTUP_TIMEOUT_S = 20.0
 LIVE_FRAME_TIMEOUT_S = 2.0
+BLANKET_TEST_JSON = "blanket_test.json"    # the live blue-blanket depth test switch, per feed setup
+
+
+def load_blanket_test(setup_dir: str) -> bool:
+    """Whether the live blue-blanket depth test was left switched on for this feed."""
+    path = os.path.join(setup_dir, BLANKET_TEST_JSON)
+    if not os.path.isfile(path):
+        return False
+    try:
+        with open(path, encoding="utf-8") as f:
+            return bool(json.load(f).get("enabled"))
+    except (OSError, ValueError, AttributeError) as e:
+        LOG.warning("Blanket test setting %s is unreadable (%s) - test off", path, e)
+        return False
+
+
+def save_blanket_test(setup_dir: str, enabled: bool):
+    with open(os.path.join(setup_dir, BLANKET_TEST_JSON), "w", encoding="utf-8") as f:
+        json.dump({"enabled": bool(enabled)}, f, indent=2)
 
 
 @dataclass
@@ -519,23 +537,13 @@ class FeedWorker(threading.Thread):
                 cal.lens_applied = False
                 cal.save(cfg.config_path)
 
-            # the live blanket test's coverage-to-marker curve belongs to this exact ROI / scale
-            blanket = BlanketCalibration.load(cfg.setup_dir)
-            if blanket is None:
-                blanket = BlanketCalibration(ref_height_m=float(cal.ref_height_m),
-                                             frame_size=[W, H], flood_roi=cal.flood_roi)
-            elif not blanket.matches(cal, (W, H)):
-                LOG.warning("[%s] blanket calibration no longer matches the ROIs/size - points cleared",
-                            cfg.id)
-                blanket = BlanketCalibration(enabled=blanket.enabled, ref_height_m=float(cal.ref_height_m),
-                                             frame_size=[W, H], flood_roi=cal.flood_roi)
-
             mon = Monitor(args, cal, frame.shape, source_kind=cfg.source_kind, start_time=None,
                           save_setup=save_setup)
             # virtual marker measured from the flood ROI + road condition; installed before the
             # stage timers so its work is part of the timed water detection
             vfm = VirtualFloodMarker(mon, cal, full_depth_m=cfg.flood_full_depth_m,
-                                     live_source=cfg.source_kind == "dahua", blanket=blanket)
+                                     live_source=cfg.source_kind == "dahua",
+                                     blanket_test=load_blanket_test(cfg.setup_dir))
             stage: dict = {}
             install_stage_timers(mon, stage)
             det = mon.det
@@ -566,7 +574,7 @@ class FeedWorker(threading.Thread):
                 LOG.info("[%s] saved %s dry reference: %s", cfg.id, light, name)
             det.on_reference_captured = reference_captured
 
-            ctx = dict(args=args, cal=cal, mon=mon, vfm=vfm, blanket=blanket, clip=clip, save_setup=save_setup,
+            ctx = dict(args=args, cal=cal, mon=mon, vfm=vfm, clip=clip, save_setup=save_setup,
                        W=W, H=H,
                        guard=ReferenceGuard(wet_coverage=args.wet_coverage, wet_level=args.wet_level),
                        view_frame=frame, meas=None, q=det.quality, t=t, stage=stage,
@@ -773,8 +781,7 @@ class FeedWorker(threading.Thread):
             "conversion_hint": mon.vmark.status_text(),
             "paused": ctx["clip"].paused,
             "marker_memory": ctx["memory"].summary() if ctx["memory"] is not None else None,
-            "blanket_test": bool(ctx["blanket"].enabled and ctx["vfm"].live_source),
-            "blanket_calibration": ctx["blanket"].summary(),
+            "blanket_test": bool(ctx["vfm"].blanket_test and ctx["vfm"].live_source),
         }
 
     def _new_loop(self, ctx):
@@ -814,15 +821,6 @@ class FeedWorker(threading.Thread):
             ctx["vfm"].reset()
             ctx["save_setup"]()
             msg = "Setup applied and saved. Capture a dry reference if the view changed."
-            blanket = ctx["blanket"]
-            if ("flood_roi" in data or "ref_height_m" in data) and blanket.points:
-                blanket.clear()
-                blanket.ref_height_m = float(cal.ref_height_m)
-                blanket.frame_size = [ctx["W"], ctx["H"]]
-                blanket.flood_roi = cal.flood_roi
-                blanket.save(self.cfg.setup_dir)
-                ctx["vfm"].set_calibration(blanket)
-                msg += " The blanket calibration was cleared: record the marker heights again."
             if ctx["memory"] is not None and not ctx["memory"].matches(cal):
                 marker_memory.delete(self.cfg.setup_dir)          # it was read through the old marker ROI
                 self._set_memory(ctx, None)
@@ -854,50 +852,14 @@ class FeedWorker(threading.Thread):
             enabled = data.get("enabled")
             if not isinstance(enabled, bool):
                 return {"ok": False, "message": "enabled must be true or false."}
-            blanket = ctx["blanket"]
-            blanket.enabled = enabled
-            blanket.save(self.cfg.setup_dir)
+            save_blanket_test(self.cfg.setup_dir, enabled)
             ctx["vfm"].set_blanket_mode(enabled)
             if enabled:
                 mon.kalman.reset()
             return {"ok": True,
-                    "message": ("Blanket test ON: the level now comes from the blue blanket in the flood ROI."
+                    "message": ("Blanket test ON: the level is now the blue blanket's top edge on the marker."
                                 if enabled else
                                 "Blanket test OFF: the physical marker measures the level again."),
-                    "setup": self._setup_snapshot(ctx)}
-        if kind == "blanket_calibrate":
-            level = data.get("level_m")
-            if not _is_num(level) or float(level) <= 0:
-                return {"ok": False, "message": "level_m must be a positive number (metres on the marker)."}
-            level = float(level)
-            if level > float(cal.ref_height_m) + 1e-6:
-                return {"ok": False,
-                        "message": f"level_m must be at or below the marker's {cal.ref_height_m:g} m top."}
-            coverage = ctx["vfm"].flood_pct / 100.0
-            if coverage < MIN_CALIB_COVERAGE:
-                return {"ok": False,
-                        "message": f"No blue blanket in the flood ROI ({coverage * 100:.1f} %). "
-                                   "Lay it at the marker height, then record again."}
-            blanket = ctx["blanket"]
-            blanket.add(coverage, level)
-            blanket.save(self.cfg.setup_dir)
-            ctx["vfm"].set_calibration(blanket)
-            msg = (f"Recorded {coverage * 100:.1f} % blanket coverage at {level:.2f} m "
-                   f"({len(blanket.points)} point(s)).")
-            mem = ctx["memory"]
-            if mem is not None:
-                msg += f" Marker band: {mem.color_at(level)}."
-            if blanket.ready:
-                msg += " Coverage-to-marker calibration is active."
-            else:
-                msg += f" Record at least {MIN_POINTS} marker heights to activate it."
-            return {"ok": True, "message": msg, "setup": self._setup_snapshot(ctx)}
-        if kind == "blanket_calibration_clear":
-            blanket = ctx["blanket"]
-            blanket.clear()
-            blanket.save(self.cfg.setup_dir)
-            ctx["vfm"].set_calibration(blanket)
-            return {"ok": True, "message": "Blanket calibration points cleared.",
                     "setup": self._setup_snapshot(ctx)}
         if kind == "virtual_unlock":
             msg = mon.vmark.unlock()

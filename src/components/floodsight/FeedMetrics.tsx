@@ -44,8 +44,8 @@ export function FeedMetrics({ data, error }: FeedMetricsProps) {
       label: "Flood ROI coverage",
       value: fmt(reading?.flood_water_pct ?? reading?.flood_coverage_pct, 0, " %"),
     },
-    ...(reading?.blanket_calibrated
-      ? [{ label: "Blanket depth", value: "Calibrated to marker" }]
+    ...(reading?.blanket_marker_level_m != null
+      ? [{ label: "Blanket on marker", value: fmt(reading.blanket_marker_level_m * 100, 1, " cm") }]
       : []),
     {
       label: "Confidence",

@@ -108,9 +108,7 @@ export interface FeedPayload {
   flood_water_pct?: number;
   /** Share of the flood ROI that no longer matches the dry reference (%). */
   road_change_pct?: number;
-  /** True once the live blanket test has a coverage-to-marker curve. */
-  blanket_calibrated?: boolean;
-  /** Blanket edge measured directly on the physical marker, when it is visible (metres). */
+  /** Live blanket test: the blanket's top edge on the marker (metres, 0 = not on the marker). */
   blanket_marker_level_m?: number | null;
   /** Feed service: colour of the remembered physical-marker band the water reaches. */
   marker_color?: "GREEN" | "YELLOW" | "RED";
@@ -149,17 +147,8 @@ export interface FeedSetup {
     px_per_m: number;
     cm_per_px: number;
   } | null;
-  /** Live blue-blanket depth test: the reported level comes from the flood ROI. */
+  /** Live blue-blanket depth test: the level is the blanket's top edge on the marker. */
   blanket_test?: boolean;
-  /** Operator-recorded coverage -> physical-marker depths (live feeds). */
-  blanket_calibration?: {
-    enabled: boolean;
-    ready: boolean;
-    points: { coverage: number; level_m: number }[];
-    ref_height_m: number;
-    frame_size: [number, number] | null;
-    learned_at: string | null;
-  } | null;
 }
 
 export interface FeedReadingResponse {

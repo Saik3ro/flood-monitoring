@@ -29,8 +29,6 @@ type FeedAction =
   | "virtual_unlock"
   | "remember_marker"
   | "blanket_test"
-  | "blanket_calibrate"
-  | "blanket_calibration_clear"
   | "save"
   | "restart"
   | "pause"
@@ -105,7 +103,6 @@ export function FeedSetupEditor({
   const [overlay, setOverlay] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [lastMessage, setLastMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [calibrationLevel, setCalibrationLevel] = useState("0.30");
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   // Follow the service's setup until the admin starts editing.
@@ -232,26 +229,8 @@ export function FeedSetupEditor({
         ? "Marker Removed - Convert (2/2)"
         : "Virtual Marker Active";
 
-  const blanketCalibration = setup?.blanket_calibration ?? null;
   const blanketCoverage = data?.reading?.flood_water_pct;
-  // Use the remembered marker's actual band edges when available, otherwise the canonical bands.
-  const calibrationPresets = [
-    {
-      label: "Green → Yellow",
-      level: setup?.marker_memory?.bands.find((b) => b.color === "GREEN")?.to_m ?? 0.3,
-    },
-    {
-      label: "Yellow → Red",
-      level: setup?.marker_memory?.bands.find((b) => b.color === "YELLOW")?.to_m ?? 0.5,
-    },
-    { label: "Top of marker", level: setup?.ref_height_m ?? 1 },
-  ];
-
-  function recordCalibrationPoint() {
-    const level = Number(calibrationLevel);
-    if (!Number.isFinite(level) || level <= 0) return;
-    void runAction("blanket_calibrate", "Record marker height", { level_m: level });
-  }
+  const blanketMarkerLevel = data?.reading?.blanket_marker_level_m;
 
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-card">
@@ -525,8 +504,9 @@ export function FeedSetupEditor({
               <div className="space-y-0.5">
                 <p className="text-xs font-semibold">Blue blanket depth test</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Keep the physical marker in view. Lay the blanket at a known marker height, record
-                  its flood-ROI coverage, then repeat at two or more heights.
+                  Hold the blanket up against the marker from the floor: the water level is the
+                  blanket's top edge on the marker. Raise it to raise the level, lower it to lower
+                  the level. Lying flat on the floor it floods the road at 0.00 m.
                 </p>
               </div>
               <Switch
@@ -549,75 +529,15 @@ export function FeedSetupEditor({
                 Blanket coverage:{" "}
                 {blanketCoverage != null ? `${blanketCoverage.toFixed(1)} %` : "–"}
               </Chip>
-              {data?.reading?.blanket_marker_level_m != null ? (
-                <Chip tone="ok">
-                  Marker edge: {data.reading.blanket_marker_level_m.toFixed(2)} m
+              {blanketMarkerLevel != null ? (
+                <Chip tone={blanketMarkerLevel > 0 ? "ok" : "warn"}>
+                  Blanket on marker: {blanketMarkerLevel.toFixed(2)} m
                 </Chip>
               ) : null}
-              <Chip tone={blanketCalibration?.ready ? "ok" : "warn"}>
-                {blanketCalibration?.ready
-                  ? "Calibrated to marker"
-                  : `${blanketCalibration?.points?.length ?? 0}/${2} marker heights`}
-              </Chip>
               <span className="text-muted-foreground">
                 Reading:{" "}
                 {data?.reading?.level_source === "flood_roi" ? "flood ROI" : "physical marker"}
               </span>
-            </div>
-            {blanketCalibration?.points?.length ? (
-              <div className="flex flex-wrap gap-1.5">
-                {blanketCalibration.points.map((point) => (
-                  <Chip key={`${point.coverage}-${point.level_m}`}>
-                    {point.level_m.toFixed(2)} m → {(point.coverage * 100).toFixed(1)} %
-                  </Chip>
-                ))}
-              </div>
-            ) : null}
-            <div className="flex flex-wrap gap-1.5">
-              {calibrationPresets.map((preset) => (
-                <Button
-                  key={preset.label}
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 px-2 text-[11px]"
-                  onClick={() => setCalibrationLevel(preset.level.toFixed(2))}
-                  disabled={busy !== null}
-                >
-                  {preset.label} {preset.level.toFixed(2)} m
-                </Button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                type="number"
-                step="0.01"
-                min="0.01"
-                max={setup?.ref_height_m ?? 1}
-                value={calibrationLevel}
-                onChange={(event) => setCalibrationLevel(event.target.value)}
-                className="h-8 w-24"
-                aria-label="Blanket height on the marker in metres"
-              />
-              <Button
-                type="button"
-                size="sm"
-                onClick={recordCalibrationPoint}
-                disabled={busy !== null || !running}
-              >
-                Record marker height
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  void runAction("blanket_calibration_clear", "Clear blanket calibration")
-                }
-                disabled={busy !== null || !blanketCalibration?.points?.length}
-              >
-                Clear calibration
-              </Button>
             </div>
           </div>
         ) : null}

@@ -31,14 +31,14 @@ from floodmon.detector import FloodDetector  # noqa: E402
 from floodmon.geometry import RECT_PPM  # noqa: E402
 from floodmon.kalman import FloodKalman  # noqa: E402
 from floodmon.synthetic import preset, write_scene  # noqa: E402
-from blanket_calibration import BlanketCalibration  # noqa: E402
 from metrics_capture import (SUMMARY_HEADER, CaptureJob, CaptureScheduler,  # noqa: E402
                              MetricsRecorder, accuracy_metrics, compute_accuracy)
 from mongo_sink import (EventTracker, MongoSink, build_camera_update, build_reading_doc,  # noqa: E402
                         camera_doc_id, map_status)
 from server import CameraFeedDiscovery  # noqa: E402
-from virtual_flood_marker import VirtualFloodMarker  # noqa: E402
-from worker import FeedConfig, FeedWorker, LiveCameraClip, SetupValidationError, validate_setup_patch  # noqa: E402
+from virtual_flood_marker import VirtualFloodMarker, lowest_run_top  # noqa: E402
+from worker import (FeedConfig, FeedWorker, LiveCameraClip, SetupValidationError,  # noqa: E402
+                    load_blanket_test, save_blanket_test, validate_setup_patch)
 
 _SCENE = {}
 
@@ -175,16 +175,51 @@ class TestLiveVirtualFlood(unittest.TestCase):
         live._apply(meas, quality, t=1.0)
         self.assertEqual(live.condition, "FLOODED")
         self.assertTrue(meas.flood_detected)
-        self.assertGreater(meas.raw_level_m, 0.0)
+        self.assertEqual(meas.raw_level_m, 0.0)          # lying flat, it has no height on the marker
 
         demo, demo_det = self._vfm(frame, reference_change, live_source=False)
         _, demo_coverage, _ = demo._flood_water(demo_det.geom, quality)
         self.assertEqual(demo_coverage, 0.0)
 
-    def test_live_blanket_area_moves_level_through_marker_color_range(self):
-        levels = []
+    def test_dark_woven_blue_blanket_is_water_on_live_feed(self):
+        # the darker blanket seen on the CCTV: mid-tone threads with dark texture shadows between them
+        frame = np.full((100, 100, 3), 80, np.uint8)
+        yy, xx = np.mgrid[30:70, 30:70]
+        weave = ((yy // 2 + xx // 2) % 2 == 0)[..., None]
+        frame[30:70, 30:70] = np.where(weave, (150, 113, 87), (98, 62, 40)).astype(np.uint8)
+        reference_change = np.zeros((100, 100), np.float32)
+        reference_change[30:70, 30:70] = 1.0
         quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
-        for width in (40, 51, 80):
+
+        live, live_det = self._vfm(frame, reference_change, live_source=True)
+        _, live_coverage, _ = live._flood_water(live_det.geom, quality)
+        self.assertAlmostEqual(live_coverage, 0.16, delta=0.01)        # the whole 40x40 blanket
+        meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8), objects=[],
+                               motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
+        live._apply(meas, quality, t=1.0)
+        self.assertEqual(live.condition, "FLOODED")
+        self.assertTrue(meas.flood_detected)
+
+        demo, demo_det = self._vfm(frame, reference_change, live_source=False)
+        _, demo_coverage, _ = demo._flood_water(demo_det.geom, quality)
+        self.assertEqual(demo_coverage, 0.0)
+
+    def test_shadow_on_blue_grey_tiles_is_not_a_blanket(self):
+        # the test-site tiles share the blankets' hue; a shadow makes them dark but not saturated
+        shadow = cv2.cvtColor(np.uint8([[[103, 60, 110]]]), cv2.COLOR_HSV2BGR)[0, 0]
+        frame = np.full((100, 100, 3), 80, np.uint8)
+        frame[30:70, 30:70] = shadow
+        reference_change = np.zeros((100, 100), np.float32)
+        reference_change[30:70, 30:70] = 1.0
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+
+        live, live_det = self._vfm(frame, reference_change, live_source=True)
+        _, live_coverage, _ = live._flood_water(live_det.geom, quality)
+        self.assertEqual(live_coverage, 0.0)
+
+    def test_flat_blanket_depth_does_not_grow_with_its_floor_area(self):
+        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
+        for width in (40, 80):
             frame = np.full((100, 100, 3), 80, np.uint8)
             frame[10:10 + width, 10:10 + width] = (219, 183, 142)
             prob = np.zeros((100, 100), np.float32)
@@ -193,12 +228,8 @@ class TestLiveVirtualFlood(unittest.TestCase):
             meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8), objects=[],
                                    motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
             vfm._apply(meas, quality, t=1.0)
-            levels.append(meas.raw_level_m)
-
-        self.assertLess(levels[0], levels[1])
-        self.assertLess(levels[1], levels[2])
-        self.assertAlmostEqual(levels[1], 0.30, delta=0.025)  # 26% coverage reaches yellow without overshooting
-        self.assertGreater(levels[2], 0.49)
+            self.assertEqual(vfm.condition, "FLOODED", width)
+            self.assertEqual(meas.raw_level_m, 0.0, width)
 
     def test_reset_clears_flood_percentage_and_history(self):
         frame = np.full((100, 100, 3), 80, np.uint8)
@@ -235,7 +266,7 @@ class TestLiveVirtualFlood(unittest.TestCase):
             vfm._apply(meas, quality, t)
             return meas
 
-        self.assertGreater(measure(1.0).raw_level_m, 0.0)
+        self.assertTrue(measure(1.0).flood_detected)
         self.assertGreater(vfm.flood_pct, 0.0)
 
         vfm.reset()
@@ -290,7 +321,9 @@ class TestLiveVirtualFlood(unittest.TestCase):
                                          water_mask=np.zeros((100, 100), np.uint8), objects=[],
                                          motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
             vfm._apply(flood_meas, quality, t=t)
-        self.assertGreater(flood_meas.raw_level_m, 0.0)
+        self.assertTrue(flood_meas.flood_detected)
+        self.assertEqual(flood_meas.method, "flood_roi")
+        self.assertEqual(flood_meas.raw_level_m, 0.0)    # flat on the floor: no height on the marker
 
     def test_live_water_share_falls_within_one_second(self):
         current = np.full((100, 100, 3), 80, np.uint8)
@@ -304,19 +337,19 @@ class TestLiveVirtualFlood(unittest.TestCase):
             meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8),
                                    objects=[], motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
             vfm._apply(meas, quality, t)
-            return meas.raw_level_m
+            return vfm.flood_pct
 
-        rising_level = 0.0
+        rising_share = 0.0
         for i in range(10):
-            rising_level = measure(1.0 + i * 0.1)
-        self.assertGreater(rising_level, 0.0)
+            rising_share = measure(1.0 + i * 0.1)
+        self.assertGreater(rising_share, 0.0)
 
         det.prob.fill(0.0)
         det.avg = np.full((100, 100, 3), 80, np.float32)
-        falling_level = 0.0
+        falling_share = 0.0
         for i in range(7):
-            falling_level = measure(2.0 + i * 0.1)
-        self.assertLess(falling_level, rising_level * 0.5)
+            falling_share = measure(2.0 + i * 0.1)
+        self.assertLess(falling_share, rising_share * 0.5)
 
     def test_virtual_marker_preserves_obstruction_for_kalman(self):
         args = parse_args([])
@@ -370,138 +403,120 @@ class TestLiveVirtualFlood(unittest.TestCase):
         self.assertEqual(obstructed.reason, "moving object at marker")
 
 
-class TestBlanketCalibration(unittest.TestCase):
-    @staticmethod
-    def _cal():
-        return BlanketCalibration(ref_height_m=1.0, frame_size=[100, 100],
-                                  flood_roi=[[0, 0], [100, 0], [100, 100], [0, 100]])
-
-    def test_curve_is_monotonic_and_clamped_to_the_marker(self):
-        cal = self._cal()
-        for coverage, level in ((0.10, 0.30), (0.26, 0.30), (0.80, 1.00)):
-            cal.add(coverage, level)
-        self.assertTrue(cal.ready)
-        self.assertAlmostEqual(cal.level_for(0.0), 0.0)
-        self.assertAlmostEqual(cal.level_for(0.10), 0.30)
-        self.assertAlmostEqual(cal.level_for(0.26), 0.30)
-        self.assertAlmostEqual(cal.level_for(0.80), 1.00)
-        self.assertAlmostEqual(cal.level_for(1.0), 1.00)     # never above the marker top
-        self.assertLessEqual(cal.level_for(0.20), cal.level_for(0.30))
-
-    def test_noisy_inversion_does_not_make_the_depth_go_backwards(self):
-        cal = self._cal()
-        cal.add(0.10, 0.50)                 # a noisy capture at the yellow band
-        cal.add(0.20, 0.30)                 # the next one must not read lower
-        cal.add(0.60, 1.00)
-        self.assertLessEqual(cal.level_for(0.10), cal.level_for(0.20))
-        self.assertGreater(cal.level_for(0.20), 0.0)
-
-    def test_save_load_and_replacement(self):
-        tmp = tempfile.mkdtemp(prefix="feed-test-calibration-")
-        self.addCleanup(shutil.rmtree, tmp, True)
-        cal = self._cal()
-        cal.add(0.20, 0.30)
-        cal.add(0.60, 1.00)
-        cal.save(tmp)
-        loaded = BlanketCalibration.load(tmp)
-        self.assertIsNotNone(loaded)
-        self.assertTrue(loaded.ready)
-        self.assertAlmostEqual(loaded.level_for(0.20), 0.30)
-        self.assertTrue(loaded.matches(SimpleNamespace(ref_height_m=1.0, flood_roi=cal.flood_roi),
-                                       [100, 100]))
-        loaded.add(0.205, 0.50)               # re-record the same height: replaces, not appends
-        self.assertEqual(len(loaded.points), 2)
-        self.assertEqual(loaded.points[0]["level_m"], 0.5)
-        loaded.clear()
-        self.assertFalse(loaded.ready)
-
-    def test_live_level_uses_the_recorded_marker_depth(self):
+class TestBlanketTestSwitch(unittest.TestCase):
+    def test_switch_moves_a_physical_marker_feed_to_the_blanket_level(self):
         frame = np.full((100, 100, 3), 80, np.uint8)
-        frame[10:50, 10:50] = (219, 183, 142)                  # 16 % blue blanket
-        prob = np.zeros((100, 100), np.float32)
-        prob[10:50, 10:50] = 1.0
-        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
-        vfm, _ = TestLiveVirtualFlood._vfm(frame, prob, marker_mode="physical")
+        vfm, _ = TestLiveVirtualFlood._vfm(frame, np.zeros((100, 100), np.float32), marker_mode="physical")
         self.assertFalse(vfm._uses_flood_roi_level())
         vfm.set_blanket_mode(True)                             # works with the marker still in view
+        self.assertTrue(vfm.blanket_test)
         self.assertTrue(vfm._uses_flood_roi_level())
-
-        cal = self._cal()
-        cal.add(0.16, 0.30)
-        cal.add(0.60, 1.00)
-        vfm.set_calibration(cal)
-        meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8), objects=[],
-                               motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
-        vfm._apply(meas, quality, t=1.0)
-        self.assertAlmostEqual(meas.raw_level_m, 0.30, delta=0.02)
-        self.assertEqual(meas.method, "flood_roi")
-        self.assertTrue(vfm.payload_fields()["blanket_calibrated"])
-
         vfm.set_blanket_mode(False)
         self.assertFalse(vfm._uses_flood_roi_level())
 
-    def test_calibrated_shallow_blanket_is_not_zeroed_by_the_flood_gate(self):
-        frame = np.full((100, 100, 3), 80, np.uint8)
-        frame[10:50, 10:50] = (219, 183, 142)
-        prob = np.zeros((100, 100), np.float32)
-        prob[10:50, 10:50] = 1.0
-        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
-        vfm, _ = TestLiveVirtualFlood._vfm(frame, prob, marker_mode="physical")
-        vfm.set_blanket_mode(True)
-        vfm.flood_on = 0.5                       # a large ROI: 16 % is below the generic flood gate
-        cal = self._cal()
-        cal.add(0.16, 0.30)
-        cal.add(0.60, 1.00)
-        vfm.set_calibration(cal)
-        meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((100, 100), np.uint8), objects=[],
-                               motion_ratio=0.0, object_mask=np.zeros((100, 100), np.uint8))
-        vfm._apply(meas, quality, t=1.0)
-        self.assertGreater(meas.raw_level_m, 0.0)
-        self.assertLess(meas.raw_level_m, 0.30)
+    def test_switch_is_remembered_per_feed(self):
+        tmp = tempfile.mkdtemp(prefix="feed-test-blanket-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertFalse(load_blanket_test(tmp))               # never switched on
+        save_blanket_test(tmp, True)
+        self.assertTrue(load_blanket_test(tmp))
+        save_blanket_test(tmp, False)
+        self.assertFalse(load_blanket_test(tmp))
+        with open(os.path.join(tmp, "blanket_test.json"), "w", encoding="utf-8") as f:
+            f.write("not json")
+        self.assertFalse(load_blanket_test(tmp))               # unreadable: off, not a crash
+
+
+class TestLowestRunTop(unittest.TestCase):
+    def test_bridges_small_gaps_and_ignores_detached_blue_above(self):
+        on = np.zeros(100, bool)
+        on[60:100] = True            # the blanket, from the road up
+        on[70:73] = False            # a fold in it: bridged
+        on[10:30] = True             # a blue shirt above the hands holding it: not joined
+        self.assertEqual(lowest_run_top(on, max_gap=5, min_run=4), 60)
+
+    def test_skips_specks_and_handles_nothing(self):
+        on = np.zeros(100, bool)
+        self.assertIsNone(lowest_run_top(on, max_gap=5, min_run=4))
+        on[98:100] = True            # a 2-row speck at the road
+        on[40:80] = True
+        self.assertEqual(lowest_run_top(on, max_gap=5, min_run=4), 40)
+        on[:] = False
+        on[95:100] = True
+        self.assertEqual(lowest_run_top(on, max_gap=5, min_run=4), 95)
 
 
 class TestBlanketMarkerEdge(unittest.TestCase):
-    @staticmethod
-    def _marker_vfm():
-        rows, width = 400, 48
-        frame = np.full((rows, width, 3), 80, np.uint8)
-        frame[320:] = (219, 183, 142)                 # lower 0.20 m of the rectified marker
-        prob = np.zeros((rows, width), np.float32)     # the flood ROI itself sees no change
-        vfm, det = TestLiveVirtualFlood._vfm(frame, prob, live_source=True)
-        det.avg = frame.astype(np.float32)
-        det.mg = SimpleNamespace(rows=rows, w=width, max_m=1.0, cm_per_px_at=lambda level: 0.65)
+    ROWS, WIDTH = 400, 48            # rectified marker: 400 rows = 1.00 m, the last row is the road
+    BLUE = (219, 183, 142)
+    SKIN = (120, 150, 200)
+
+    @classmethod
+    def _frame(cls, height_m):
+        frame = np.full((cls.ROWS, cls.WIDTH, 3), 80, np.uint8)
+        if height_m > 0:
+            frame[cls.ROWS - int(round(height_m * cls.ROWS)):] = cls.BLUE    # the blanket, from the road up
+        return frame
+
+    @classmethod
+    def _marker_vfm(cls, height_m=0.20):
+        prob = np.zeros((cls.ROWS, cls.WIDTH), np.float32)     # the flood ROI itself sees no change
+        vfm, det = TestLiveVirtualFlood._vfm(cls._frame(height_m), prob, live_source=True)
+        det.mg = SimpleNamespace(rows=cls.ROWS, w=cls.WIDTH, max_m=1.0, cm_per_px_at=lambda level: 0.65)
         det.geom = {
-            "flood_mask": np.full((rows, width), 255, np.uint8),
+            "flood_mask": np.full((cls.ROWS, cls.WIDTH), 255, np.uint8),
             "M": np.eye(3, dtype=np.float64),
-            "valid": np.ones((rows, width), np.uint8),
+            "valid": np.ones((cls.ROWS, cls.WIDTH), np.uint8),
         }
         return vfm, det
 
-    @staticmethod
-    def _measurement():
-        return SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((400, 48), np.uint8), objects=[],
-                               motion_ratio=0.0, object_mask=np.zeros((400, 48), np.uint8))
+    def _measure(self, vfm, t):
+        meas = SimpleNamespace(flood_coverage=0.0, water_mask=np.zeros((self.ROWS, self.WIDTH), np.uint8),
+                               objects=[], motion_ratio=0.0,
+                               object_mask=np.zeros((self.ROWS, self.WIDTH), np.uint8))
+        vfm._apply(meas, SimpleNamespace(lighting="day", score=1.0, reason=None), t)
+        return meas
 
     def test_blanket_edge_on_marker_gives_the_real_depth(self):
-        vfm, _ = self._marker_vfm()
-        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
-        meas = self._measurement()
-        vfm._apply(meas, quality, t=1.0)
+        vfm, _ = self._marker_vfm(0.20)
+        meas = self._measure(vfm, 1.0)
         self.assertAlmostEqual(meas.raw_level_m, 0.20, delta=0.01)
         self.assertTrue(meas.flood_detected)
         self.assertEqual(meas.method, "flood_roi")
-        fields = vfm.payload_fields()
-        self.assertAlmostEqual(fields["blanket_marker_level_m"], 0.20, delta=0.01)
-        self.assertFalse(fields["blanket_calibrated"])      # no coverage curve was needed
+        self.assertEqual(vfm.condition, "FLOODED")           # even though the floor ROI shows no blanket
+        self.assertAlmostEqual(vfm.payload_fields()["blanket_marker_level_m"], 0.20, delta=0.01)
 
-    def test_no_blue_on_marker_falls_back_to_the_flood_roi(self):
-        vfm, det = self._marker_vfm()
-        det.avg[:] = 80
-        quality = SimpleNamespace(lighting="day", score=1.0, reason=None)
-        meas = self._measurement()
-        vfm._apply(meas, quality, t=1.0)
-        self.assertIsNone(vfm.payload_fields()["blanket_marker_level_m"])
+    def test_raising_and_lowering_the_blanket_moves_the_level(self):
+        vfm, det = self._marker_vfm(0.0)
+        t, levels = 1.0, []
+        for height in (0.20, 0.55, 0.30, 0.0):
+            det.avg = self._frame(height).astype(np.float32)
+            self._measure(vfm, t)
+            levels.append(self._measure(vfm, t + 0.6).raw_level_m)    # past the 0.5 s median window
+            t += 1.0
+        for got, want in zip(levels, (0.20, 0.55, 0.30, 0.0)):
+            self.assertAlmostEqual(got, want, delta=0.01)
+        self.assertEqual(vfm.payload_fields()["blanket_marker_level_m"], 0.0)
+
+    def test_one_missed_frame_does_not_drop_the_level(self):
+        vfm, det = self._marker_vfm(0.40)
+        for t in (1.0, 1.1, 1.2):
+            self._measure(vfm, t)
+        det.avg = self._frame(0.0).astype(np.float32)        # one frame where the blanket is not seen
+        self.assertAlmostEqual(self._measure(vfm, 1.3).raw_level_m, 0.40, delta=0.01)
+
+    def test_blue_above_the_hands_is_not_the_water_line(self):
+        vfm, det = self._marker_vfm(0.30)
+        det.avg[160:280] = self.SKIN                          # hands / arms 0.30-0.60 m
+        det.avg[80:160] = self.BLUE                           # a blue shirt 0.60-0.80 m
+        self.assertAlmostEqual(self._measure(vfm, 1.0).raw_level_m, 0.30, delta=0.01)
+
+    def test_no_blanket_on_marker_reads_zero(self):
+        vfm, _ = self._marker_vfm(0.0)
+        meas = self._measure(vfm, 1.0)
+        self.assertEqual(vfm.payload_fields()["blanket_marker_level_m"], 0.0)
         self.assertEqual(meas.raw_level_m, 0.0)
+        self.assertFalse(meas.flood_detected)
 
 
 class TestLiveCameraSource(unittest.TestCase):
@@ -1069,14 +1084,10 @@ class TestHttp(unittest.TestCase):
         status, body = send("POST", "/feeds/test/actions", {"action": "blanket_test", "enabled": True})
         self.assertEqual(status, 200, body)
         self.assertIn("blanket_test", body.get("setup", {}))
-        status, body = send("POST", "/feeds/test/actions",
-                            {"action": "blanket_calibrate", "level_m": 0.3})
-        self.assertIn(status, (200, 409), body)      # no blanket in the dry synthetic scene
-        status, body = send("POST", "/feeds/test/actions",
-                            {"action": "blanket_calibrate", "level_m": -1})
-        self.assertEqual(status, 409)
-        status, body = send("POST", "/feeds/test/actions", {"action": "blanket_calibration_clear"})
-        self.assertEqual(status, 200, body)
+        self.assertNotIn("blanket_calibration", body.get("setup", {}))
+        for removed in ("blanket_calibrate", "blanket_calibration_clear"):     # the level is the height on the marker
+            status, body = send("POST", "/feeds/test/actions", {"action": removed, "level_m": 0.3})
+            self.assertEqual(status, 400, body)
 
 
 if __name__ == "__main__":

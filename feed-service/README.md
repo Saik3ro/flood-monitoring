@@ -86,9 +86,9 @@ Both demo clips come already set up: the marker ROI is fitted to the composited 
 
 The code is in `virtual_flood_marker.py`. The `Monitor` pipeline and Kalman filter are unchanged.
 
-floodmon's own virtual marker reads the water line inside the marker ROI by comparing it with a dry reference. The demo clips cut from the dry daytime scene to other footage (a wet road at night or in rain, then the flood). After a cut nothing behind the marker matches any reference, so that comparison read the whole marker as water. In the feed service, a virtual marker uses the flood ROI for level. A live Dahua feed also switches to the flood ROI when an accepted dry-reference capture starts the blue-blanket test; the marker ROI still supplies moving-object obstruction signals to Kalman:
+floodmon's own virtual marker reads the water line inside the marker ROI by comparing it with a dry reference. The demo clips cut from the dry daytime scene to other footage (a wet road at night or in rain, then the flood). After a cut nothing behind the marker matches any reference, so that comparison read the whole marker as water. In the feed service, a virtual marker uses the flood ROI for level. A live Dahua feed switches to the blue-blanket test when the test is switched on or an accepted dry-reference capture starts it; the marker ROI still supplies moving-object obstruction signals to Kalman:
 
-1. **Flood water**: pixels of the flood ROI that no longer match the dry reference, are visible (not glare, black or a moving object), and form connected areas of at least 2 % of the ROI. Demo clips additionally require flood-water colour (Lab: muddy brown, hue 15-70°, chroma ≥ 3.5; or olive / dark green, hue 70-170°, chroma ≥ 3.5 by day and ≥ 7 at night). Live Dahua feeds used for the blanket test require changed, light-blue pixels (OpenCV HSV H 95-112, S ≥ 55, V ≥ 150; tuned from the supplied blanket image, median HSV 104/90/219); other changed floor or room pixels are not flood water. A light-blue surface already present in the dry reference is not counted as new flood.
+1. **Flood water**: pixels of the flood ROI that no longer match the dry reference, are visible (not glare, black or a moving object), and form connected areas of at least 2 % of the ROI. Demo clips additionally require flood-water colour (Lab: muddy brown, hue 15-70°, chroma ≥ 3.5; or olive / dark green, hue 70-170°, chroma ≥ 3.5 by day and ≥ 7 at night). Live Dahua feeds used for the blanket test require changed, blue-blanket pixels (OpenCV HSV H 95-112 with either S ≥ 55, V ≥ 150 for the light-blue blanket, median HSV 104/90/219, or S ≥ 80, V ≥ 60 for the darker woven blanket, median HSV 108/109/150); other changed floor or room pixels are not flood water. A blue surface already present in the dry reference is not counted as new flood.
 2. **Water share**: demo clips use the upper quartile of the last 15 s. Live Dahua feeds use the median of the last 1 s and a 0.5 s condition confirmation, reducing lag on both rising and receding water.
 3. **Road condition**:
    - FLOODED: demo clips require ≥ 35 % water share and stay FLOODED until below 15 %. Live Dahua feeds use the configured `flood_min_coverage` (10 % by default) and leave FLOODED below half that threshold.
@@ -96,7 +96,7 @@ floodmon's own virtual marker reads the water line inside the marker ROI by comp
    - DRY: otherwise.
 
    Demo condition changes must hold for 1 s; live Dahua condition changes must hold for 0.5 s.
-4. **Depth** = water share x `flood_full_depth_m` for demo clips, and 0 m unless the road is FLOODED. In a live Dahua blanket test the marker stays in view: if blue blanket pixels are visible in the marker ROI, the blanket's top edge is converted to metres with the marker's homography (`RECT_PPM` rows per metre), so a blanket reaching 0.20 m on the ruler reads 0.20 m even when its flood-ROI area share is 31 %. If the marker is not visible, the coverage-to-marker calibration recorded on the Camera Config page is used (next section). Only when neither is available does the feed fall back to a monotonic piecewise scale where 26 % coverage maps to the 0.30 m yellow boundary and coverage reaches `ref_height_m` at 100 %. Live Dahua flood-ROI measurements are temporally smoothed and passed through directly rather than waiting for the marker Kalman filter's long relock window; marker obstruction is still reported.
+4. **Depth** = water share x `flood_full_depth_m` for demo clips, and 0 m unless the road is FLOODED. In a live Dahua blanket test the depth is the blanket's top edge on the marker: the rows of the rectified marker where at least 15 % of its width is blue are found, gaps of up to 5 cm (folds, a hand) are bridged and runs shorter than 3 cm ignored, and the top of the lowest run (the blanket rises from the road) is converted to metres with the marker's homography (`RECT_PPM` rows per metre). A 0.5 s median keeps a single missed frame from dropping the level. A blanket that is not on the marker reads 0 m: lying flat on the floor it still makes the road FLOODED, and a blanket on the marker makes the road FLOODED even when it covers little of the flood ROI. Live Dahua flood-ROI measurements are temporally smoothed and passed through directly rather than waiting for the marker Kalman filter's long relock window; marker obstruction is still reported.
 
 On the demo clips the road condition follows the cuts 2-7 s late. That delay comes from the 15 s window and the 1 s confirmation.
 
@@ -109,18 +109,17 @@ These match the depth seen in the footage. At Masterson's, lane markings show th
 
 In physical-marker mode the marker reading stays floodmon's, and only the road condition is added. floodmon's own dry / wet bookkeeping (automatic references, daylight adaptation, the dry-reference and conversion checks) still sees how much of the road changed. A wet road is therefore never treated as dry.
 
-## Calibrating the blue blanket to the physical marker (live Dahua feeds)
+## The blue blanket depth test (live Dahua feeds)
 
-The physical marker stays in view during this test: its green / yellow / red bands are the scale, and the blue blanket is the simulated flood. When blue pixels are visible in the marker ROI, the blanket's edge is measured directly on that 0–1 m scale. Coverage of a perspective road is not linear in depth, so if the marker is ever hidden the service can also learn the coverage-to-depth relationship for the installed camera instead of guessing it.
+The physical marker stays in view during this test: its green / yellow / red bands are the scale, and the blue blanket is the simulated flood water climbing it.
 
 On the Camera Config page, in the **Blue blanket depth test** panel:
 
-1. Fit the flood ROI to the road and the marker ROI to the physical marker, and capture a dry reference as usual. Press **Remember physical marker** so the panel can show the marker's real band edges.
-2. Switch the test on. The flood ROI detects the blue sheet (`level_source: flood_roi`); the marker ROI reads the blanket's leading edge directly and still feeds obstruction detection to Kalman.
-3. Lay the blanket so its leading edge reaches a known marker height (use the preset buttons: green→yellow 0.30 m, yellow→red 0.50 m, top 1.00 m). Wait for the coverage reading to settle, then press **Record marker height**.
-4. Repeat at two or more heights. A monotonic curve (isotonic fit + linear interpolation, anchored at 0 m / 0 % coverage) converts coverage to depth on the marker's 0–1 m scale. Record the same height again to replace a point; **Clear calibration** starts over.
+1. Fit the flood ROI to the floor in front of the marker and the marker ROI to the physical marker, and capture a dry reference without the blanket in view. Press **Remember physical marker** so the status follows the marker's real band edges.
+2. Switch the test on. The switch is saved in `setups/<id>/blanket_test.json`, so it survives a restart. The level now comes from the blanket (`level_source: flood_roi`); the marker ROI still feeds obstruction detection to Kalman.
+3. Hold the blanket flat against the ruler, rising from the floor. Its top edge on the marker is the water level: raise it and the level rises, lower it and the level falls. The panel shows **Blanket on marker** in metres.
 
-The curve is saved in `setups/<id>/blanket_calibration.json` with the flood ROI, reference height and frame size it was learned for. Moving the flood ROI or changing the reference height clears the points automatically. The direct marker-edge reading takes priority; the coverage curve is its fallback, and the old piecewise mapping is the last resort. The status still follows the remembered marker band reached by the measured depth (GREEN = SAFE, YELLOW = ALERT, RED = DANGER).
+Hold the blanket against the ruler, not in front of it: the camera looks down at the wall, so a blanket held closer to the camera reads lower than its real height. A blanket lying flat on the floor makes the road FLOODED at 0.00 m. The status follows the remembered marker band reached by the measured depth (GREEN = SAFE, YELLOW = ALERT, RED = DANGER).
 
 The reading gets these extra fields:
 
@@ -130,8 +129,7 @@ The reading gets these extra fields:
 | `level_source` | `flood_roi` or `marker` |
 | `flood_water_pct` | the smoothed flood-water share, before the FLOODED gate |
 | `road_change_pct` | share of the flood ROI that no longer matches the dry reference |
-| `blanket_calibrated` | true once two or more marker heights have been recorded |
-| `blanket_marker_level_m` | depth read from the blanket edge on the visible marker (`null` when not visible) |
+| `blanket_marker_level_m` | the blanket's top edge on the marker in metres (0 when it is not on the marker, `null` when not measured) |
 
 `classification_accuracy` compares level / marker reference height with coverage (cameraTest.py's formula). With the flood-ROI depth, level / 1.0 m is about 0.2 x coverage, so CA comes out low (about 0.2-0.6) in the flooded sequences even when the depth is right. The formula assumes the level scales with the marker height.
 
@@ -248,7 +246,7 @@ If MongoDB is unreachable, or the service runs with `--no-db`, captures are stil
 | `GET /feeds/<id>/frame.jpg?overlay=0\|1` | one frame |
 | `GET /feeds/<id>/setup` | ROIs, reference height, marker mode, references |
 | `PUT /feeds/<id>/setup` | `{flood_roi?, marker_roi?, ref_height_m?}`; invalid values give a 400 response with `problems` |
-| `POST /feeds/<id>/actions` | `{action, ...}`; `action` is one of `capture_reference`, `virtual_marker`, `virtual_unlock`, `remember_marker`, `save`, `restart`, `pause`, `resume`, `blanket_test` (`{enabled}`), `blanket_calibrate` (`{level_m}`), `blanket_calibration_clear` |
+| `POST /feeds/<id>/actions` | `{action, ...}`; `action` is one of `capture_reference`, `virtual_marker`, `virtual_unlock`, `remember_marker`, `save`, `restart`, `pause`, `resume`, `blanket_test` (`{enabled}`) |
 
 ## Tests
 

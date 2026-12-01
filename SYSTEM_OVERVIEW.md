@@ -146,7 +146,7 @@ FloodSight lets authorized users monitor flood conditions from CCTV sources, vie
 - Live metrics: level, status, coverage, confidence, rate, resolution, image quality, marker mode, processing speed.
 - Ten-minute trend from MongoDB.
 - One camera document update plus reading/metric writes per second/event as implemented.
-- Camera Configuration supports flood ROI polygon, marker ROI, reference height, dry reference, virtual marker lock/convert/unlock, save, restart, pause/play, and blanket calibration.
+- Camera Configuration supports flood ROI polygon, marker ROI, reference height, dry reference, virtual marker lock/convert/unlock, save, restart, pause/play, and the blue-blanket depth test switch.
 - User Access supports add/update/remove with roles `admin`, `authority`, `viewer`.
 
 ### 3.3 Use-case catalog
@@ -182,7 +182,7 @@ From `SPEC.md`: real CCTV/API production integration, physical sensor ingestion,
 | Directory | Contents |
 |---|---|
 | `src/` | Frontend, route modules, server API, MongoDB helper, frontend components, hooks, local store, legacy Python CV files, per-video setup folders. |
-| `feed-service/` | Python HTTP server, worker, CV wrapper, Mongo sink, metrics capture, marker memory, blanket calibration, tests, local videos/setups/captures. |
+| `feed-service/` | Python HTTP server, worker, CV wrapper, Mongo sink, metrics capture, marker memory, blanket test, tests, local videos/setups/captures. |
 | `OpenCV-FloodMonitoring-main/` | Canonical `floodmon` package, CLI entry point, tools, tests, saved older backup. |
 | `uat_evidence/` | 30 UAT PNG screenshots. |
 | `paper_results/` | Earlier paper-evaluation JSON, CSV, and images. |
@@ -214,7 +214,6 @@ Important files:
 | `worker.py` | Per-feed worker thread, looping clip/live source, measurement, MJPEG/JPEG publication, commands. |
 | `virtual_flood_marker.py` | Feed-specific flood-ROI/blue-blanket wrapper around a `floodmon` detector instance. |
 | `marker_memory.py` | Physical marker GREEN/YELLOW/RED band learning and status mapping. |
-| `blanket_calibration.py` | Coverage-to-marker-depth calibration curve for live Dahua blanket tests. |
 | `mongo_sink.py` | Camera updates, readings, event tracking, status mapping. |
 | `metrics_capture.py` | Local captures and `camera_metrics` documents with PA/CA and latency. |
 | `tests/test_feed_service.py` | 46 unittest cases. |
@@ -394,7 +393,7 @@ React 19, TypeScript 5.8, Vite 7, TanStack Router/Start/Query, Tailwind CSS 4, s
 | `WaterLevelTrend.tsx` | Recharts trend from `flood_readings`. |
 | `LiveFeedPlayer.tsx` | Displays `/api/feeds/<id>/stream?overlay=0|1`. |
 | `FeedMetrics.tsx` | Shows water level, coverage, confidence, fps, quality, validity, marker mode; maps `SAFE` to NORMAL and `NOT_CALIBRATED` to `SETUP NEEDED`. |
-| `FeedSetupEditor.tsx` | Flood ROI drag editor, marker editor, reference height, dry reference, pause/play, restart, virtual marker, blanket calibration, save, and direct `/setup`/`/actions` calls. |
+| `FeedSetupEditor.tsx` | Flood ROI drag editor, marker editor, reference height, dry reference, pause/play, restart, virtual marker, blanket test switch, save, and direct `/setup`/`/actions` calls. |
 
 ### 6.6 Frontend known behaviors
 
@@ -508,12 +507,12 @@ A discovered live-camera setup at `feed-service/setups/cctv-6b0459e61c05487bcf63
 - `LiveCameraClip` adapts `floodmon.VideoSource` for RTSP.
 - `FeedConfig` holds feed ID, location, source, setup directory, source kind, Mongo document ID, coordinates, width, stream rate, JPEG quality, and full-cover depth.
 - `install_stage_timers()` wraps only this feed instance's `det.process` and `kalman.step`, recording `thsv_classification_ms` and `tkalman_ms` without modifying `floodmon`.
-- Startup calls `floodmon.config.parse_args()` with `--no-display`, feed setup path, camera ID, and max width; it then loads/scales `Calibration`, creates default ROIs if needed, creates `Monitor`, installs `VirtualFloodMarker`, loads dry references and activates lighting, loads blanket calibration and remembered marker, and applies `ReferenceGuard`, `CaptureScheduler`, and marker memory.
+- Startup calls `floodmon.config.parse_args()` with `--no-display`, feed setup path, camera ID, and max width; it then loads/scales `Calibration`, creates default ROIs if needed, creates `Monitor`, installs `VirtualFloodMarker`, loads dry references and activates lighting, loads the blanket test switch and remembered marker, and applies `ReferenceGuard`, `CaptureScheduler`, and marker memory.
 - Per frame: read/resize, reset frozen detection when deliberately paused, `mon.process(frame, t, measuring=True)`, add virtual-marker fields, add remembered marker colour, FPS/feed/loop/video time/paused/processing/skipped fields, encode clean and annotated JPEGs, publish, and submit Mongo/capture jobs.
-- Setup snapshots report frame size, ROIs, reference height, marker mode/lock/virtual flags, references, calibrated state, source kind, capturing state, conversion hint, paused state, marker memory, blanket test state, and blanket calibration.
+- Setup snapshots report frame size, ROIs, reference height, marker mode/lock/virtual flags, references, calibrated state, source kind, capturing state, conversion hint, paused state, marker memory, and blanket test state.
 - Loop wrap resets Kalman, status, and virtual marker state and increments `loop_index`.
 
-Actions: `capture_reference`, `virtual_marker`, `virtual_unlock`, `remember_marker`, `save`, `restart`, `pause`, `resume`, `blanket_test`, `blanket_calibrate`, `blanket_calibration_clear`.
+Actions: `capture_reference`, `virtual_marker`, `virtual_unlock`, `remember_marker`, `save`, `restart`, `pause`, `resume`, `blanket_test`.
 
 Setup validation requires:
 
@@ -529,9 +528,9 @@ Setup validation requires:
 
 Decision now in force:
 
-- **Direct marker-edge reading has priority.**
-- **Coverage-to-depth calibration is the fallback.**
-- **The old piecewise coverage curve is the last resort.**
+- **Live depth is the blanket's top edge on the marker.** The blanket is held up against the ruler from the road; its top edge is converted to metres with the marker homography, so raising it raises the level and lowering it lowers the level.
+- **A flat blanket has no depth.** Lying on the floor it makes the road FLOODED at 0.00 m; a blanket on the marker also makes the road FLOODED. Live feeds have no coverage-to-depth fallback.
+- **Demo clips keep depth = flood-water share x full-cover depth.**
 - Physical marker GREEN/YELLOW/RED band memory remains authoritative for status reporting.
 - Live blue-blanket detection is limited to Dahua/live sources; demo clips use flood-colour evidence and a 15-second upper-quartile window.
 
@@ -539,7 +538,8 @@ Key implementation details:
 
 - The wrapper monkey-patches this feed's detector instance (`_objects`, `process`, `note_result`) and preserves marker obstruction signals for Kalman.
 - Brown flood hue 15–70°, chroma ≥ 3.5; olive/dark-green 70–170°, chroma ≥ 3.5 by day and ≥ 7 at night.
-- Blue blanket HSV H 95–112, S ≥ 55, V ≥ 150.
+- Blue blanket HSV H 95–112 with either S ≥ 55, V ≥ 150 (light-blue blanket) or S ≥ 80, V ≥ 60 (darker woven blanket).
+- Blanket on the marker: rows where ≥ 15 % of the rectified marker width is blue; gaps ≤ 5 cm are bridged, runs < 3 cm ignored, and the top of the lowest run is the level (0.5 s median).
 - Minimum connected sheet: 2 % of ROI.
 - Demo flood on/off 35 %/15 %, confirmation 1 s, smoothing 15 s, upper-quartile share.
 - Live flood uses `flood_min_coverage` (default 10 %), confirmation 0.5 s, 1 s median smoothing.
@@ -547,7 +547,7 @@ Key implementation details:
 - Marker ROI scales documented in `feed-service/README.md`: `mastersons` 24 px/m (4.2 cm/px), `kauswagan` 36 px/m (2.8 cm/px).
 - `level_source` is `flood_roi` or `marker`; `method` may be overridden to `flood_roi` to activate Kalman direct measurement.
 
-### 8.5 Marker memory and blanket calibration
+### 8.5 Marker memory and blanket test switch
 
 `marker_memory.py`:
 
@@ -557,13 +557,7 @@ Key implementation details:
 - `RememberedStatus` replaces fixed 0.30/0.50 m bands with learned physical bands while keeping 2 cm hysteresis.
 - Memory invalidates when marker ROI or reference height changes.
 
-`blanket_calibration.py`:
-
-- Saves `blanket_calibration.json`.
-- `MIN_POINTS = 2` plus `(0,0)` anchor.
-- Isotonic/pool-adjacent-violators fit with clamped linear interpolation.
-- Invalidated by flood ROI, reference height, or frame-size changes.
-- Exposes `level_for()`, `add()`, `save()`, `load()`.
+`worker.py` keeps the live blanket test switch in `setups/<id>/blanket_test.json` (`{"enabled": true|false}`); a missing or unreadable file means off.
 
 ### 8.6 Mongo sink and metrics capture
 
@@ -745,9 +739,9 @@ Offline payload: `status = CAMERA_OFFLINE`, `data_valid = False`, `offline_s`, `
 
 ### 10.4 Feed-service payload additions
 
-`road_condition`, `level_source`, `flood_water_pct`, `road_change_pct`, `full_cover_depth_m`, `blanket_calibrated`, `blanket_marker_level_m`, `marker_color`, `feed_id`, `loop_index`, `video_t_s`, `paused`, `processing_ms`, `frames_skipped`.
+`road_condition`, `level_source`, `flood_water_pct`, `road_change_pct`, `full_cover_depth_m`, `blanket_marker_level_m`, `marker_color`, `feed_id`, `loop_index`, `video_t_s`, `paused`, `processing_ms`, `frames_skipped`.
 
-Current `/feeds` and reading payloads include `blanket_calibrated` and `blanket_marker_level_m`.
+Current `/feeds` and reading payloads include `blanket_marker_level_m` (the blanket's top edge on the marker, 0 when it is not on the marker); `full_cover_depth_m` is null on live feeds.
 
 ### 10.5 Status mapping
 
@@ -786,8 +780,8 @@ Coverage includes:
 - setup validation and locked marker edits,
 - live virtual flood and road-condition behavior,
 - blue-blanket detection only on live feeds,
-- coverage→marker-depth mapping and marker-edge priority,
-- blanket calibration monotonicity, roundtrip, shallow coverage/noisy inversion,
+- blanket height read on the marker (raising/lowering, folds, stray blue above the hands, one-frame dropouts),
+- a flat blanket reads 0 m whatever its floor area, blanket test switch persistence,
 - Dahua RTSP construction and open/first-frame timeout handling,
 - reference capture hold and reset behavior,
 - obstruction preservation for Kalman,
@@ -1264,7 +1258,7 @@ As noted in §2.3, some aggregate columns in these raw files are corrupted by sc
 6. **PA is structurally 1.0.** No ground truth exists; `pixel_detection_accuracy` is self-referenced and must not be presented as field accuracy.
 7. **CA is self-referential.** It compares level fraction with coverage, so flood-ROI depth yields low CA even when depth is plausible.
 8. **Held data can remain valid after camera movement.** `OpenCV-FloodMonitoring-main/NOTES.md` records that with `--hold-s 120`, a held level may keep `data_valid = true` when the camera moved and no ArUco tags detect it.
-9. **Direct marker-edge priority depend on marker visibility.** If the blue blanket marker edge is unavailable, calibration falls back to a learned curve, then a last-resort piecewise mapping.
+9. **The blanket depth needs the blanket on the marker ROI.** A blanket held beside the marker or lying flat reads 0 m. One held in front of the ruler instead of against it reads low, because the camera looks down at the wall.
 10. **Live blue-blanket detection is limited to Dahua/live sources.** Demo feeds use different flood-colour evidence and smoothing.
 11. **Demo road condition lags cuts by 2–7 s** because of the 15 s upper-quartile window.
 12. **Full-cover depth 0.20 m is an estimate** from CDRRMO footage; real cameras need on-site curb/shoulder measurement.
@@ -1370,9 +1364,9 @@ cd OpenCV-FloodMonitoring-main
 | PA | `pixel_detection_accuracy`; self-referenced in this implementation. |
 | CA | `classification_accuracy`; self-referenced comparison of level and coverage. |
 | `RECT_PPM` | Rectified marker rows per metre; 400 rows/m, 2.5 mm per row. |
-| Blanket test | Blue sheet placed at known marker heights to calibrate live coverage-to-depth behavior. |
+| Blanket test | Blue sheet held up against the marker on a live feed; its top edge on the marker is the simulated water level. |
 | Marker memory | Learned physical GREEN/YELLOW/RED band colours and edges used for status. |
-| Direct marker edge | Priority live blanket reading from the blanket's leading edge on the visible marker. |
+| Direct marker edge | The live blanket reading: the blanket's top edge on the marker, converted with the marker homography. |
 | Held data | Kalman output retained while measurement is unreliable. |
 | `db_written` | Indicates a capture document was written to `camera_metrics`. |
 | `Tresponse_ms` | End-to-end capture-to-response latency in the paper-style metrics. |
